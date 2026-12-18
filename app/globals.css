@@ -1,26 +1,43 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  /* Brand & Surface Color Tokens */
+  --color-emerald-primary: #0B4631;
+  --color-emerald-deep: #073323;
+  --color-gold-accent: #C59B38;
+  --color-gold-hover: #B0882C;
+  --color-canvas-cream: #F8F7F2;
+  --color-surface-white: #FFFFFF;
+  --color-border-subtle: #E5E7EB;
+  --color-emerald-tint: #EAF4EF;
+  --color-gold-tint: #FDF8E8;
+  --color-text-primary: #1F2937;
+  --color-text-muted: #4B5563;
+
+  /* Typography Tokens */
+  --font-sans: var(--font-hind-siliguri), var(--font-inter), sans-serif;
+  --font-serif: var(--font-playfair), Georgia, serif;
+  --font-ui: var(--font-inter), var(--font-hind-siliguri), sans-serif;
+  --font-arabic: var(--font-amiri), "Traditional Arabic", serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #F8F7F2;
+    color: #1F2937;
+    font-family: var(--font-hind-siliguri), var(--font-inter), sans-serif;
+    overflow-x: hidden;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* Strict RTL utility for Arabic Kitab Hawala & Fatwa citations */
+.font-arabic {
+  font-family: var(--font-amiri), "Traditional Arabic", serif;
+  direction: rtl;
+  unicode-bidi: isolate;
+  line-height: 1.95;
 }

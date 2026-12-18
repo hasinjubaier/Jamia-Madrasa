@@ -1,0 +1,611 @@
+import {
+  AdmissionStatus,
+  AttendanceStatus,
+  DonationStatus,
+  FatwaStatus,
+  FundType,
+  GatepassStatus,
+  LibraryItemType,
+  PaymentChannel,
+  PrismaClient,
+  ResidentialType,
+  Role,
+} from "@prisma/client";
+import { createHash, scryptSync } from "node:crypto";
+
+const prisma = new PrismaClient();
+
+function hashPassword(plain: string, salt: string): string {
+  const derived = scryptSync(plain, salt, 32).toString("hex");
+  return `scrypt$${salt}$${derived}`;
+}
+
+function sha256(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+async function main() {
+  console.log("Seeding Jamia Madrasa (জামিয়া মাদ্রাসা) Neon database...");
+
+  // --------------------------------------------------------------------------
+  // 1. Departments (4 Core Qawmi Academic Divisions)
+  // --------------------------------------------------------------------------
+  const departmentsData = [
+    {
+      slug: "noorani-maktab",
+      nameBn: "নূরানী ও মক্তব বিভাগ",
+      nameEn: "Noorani & Maktab Department",
+      durationLabel: "২–৩ বছর • প্রারম্ভিক স্তর",
+      descriptionBn:
+        "তাজবীদসহ কুরআনুল কারীমের সহীহ তিলাওয়াত, মাসনূন দুআ, মৌলিক মাসআলা-মাসায়িল ও বাংলা-ইংরেজি-গণিতের সমন্বিত ভিত্তি শিক্ষা।",
+      syllabusPdfUrl: "/syllabi/noorani-maktab.pdf",
+      displayOrder: 1,
+    },
+    {
+      slug: "hifzul-quran",
+      nameBn: "হিফজুল কুরআন বিভাগ",
+      nameEn: "Hifzul Quran Department",
+      durationLabel: "৩–৪ বছর • সম্পূর্ণ কুরআন হিফজ",
+      descriptionBn:
+        "দক্ষ হাফেজ ও কারী উস্তাদদের সরাসরি তত্ত্বাবধানে দৈনিক সবক, সাত সবক, আমুখতা ও মাশকের মাধ্যমে তাজবীদসম্মত সম্পূর্ণ কুরআন মুখস্থ।",
+      syllabusPdfUrl: "/syllabi/hifzul-quran.pdf",
+      displayOrder: 2,
+    },
+    {
+      slug: "kitab-jamat",
+      nameBn: "কিতাবখানা ও জামাত বিভাগ",
+      nameEn: "Kitabkhana & Jamat Department",
+      durationLabel: "৭ বছর • মীযান থেকে মিশকাত",
+      descriptionBn:
+        "দারসে নিযামী অনুসরণে আরবি ব্যাকরণ (নাহু-সরফ), বালাগাত, ফিকহ, উসূলে ফিকহ, তাফসীর ও হাদীস শাস্ত্রের ধারাবাহিক পাঠদান।",
+      syllabusPdfUrl: "/syllabi/kitab-jamat.pdf",
+      displayOrder: 3,
+    },
+    {
+      slug: "dawrah-ifta",
+      nameBn: "দাওরায়ে হাদীস ও তাখাস্সুস ফিল ফিকহ",
+      nameEn: "Dawrah-e-Hadith & Darul Ifta",
+      durationLabel: "১–২ বছর • তাকমীল ও ইফতা",
+      descriptionBn:
+        "সিহাহ সিত্তাহসহ কুতুবে হাদীসের সনদভিত্তিক দরস এবং দক্ষ মুফতিয়ানে কিরামের তত্ত্বাবধানে ইসলামী ফিকহ ও ফতোয়া গবেষণার উচ্চতর বিভাগ।",
+      syllabusPdfUrl: "/syllabi/dawrah-ifta.pdf",
+      displayOrder: 4,
+    },
+  ];
+
+  const deptBySlug: Record<string, string> = {};
+  for (const dept of departmentsData) {
+    const saved = await prisma.department.upsert({
+      where: { slug: dept.slug },
+      update: {
+        nameBn: dept.nameBn,
+        nameEn: dept.nameEn,
+        durationLabel: dept.durationLabel,
+        descriptionBn: dept.descriptionBn,
+        syllabusPdfUrl: dept.syllabusPdfUrl,
+        displayOrder: dept.displayOrder,
+      },
+      create: dept,
+    });
+    deptBySlug[dept.slug] = saved.id;
+  }
+
+  // --------------------------------------------------------------------------
+  // 2. Staff & Guardian Users
+  // --------------------------------------------------------------------------
+  const seedUsers = [
+    {
+      staffId: "STF-1001",
+      name: "মাওলানা মুহাম্মদ আব্দুর রহমান (মুহতামিম)",
+      phone: "+8801712345601",
+      email: "muhtamim@jamiamadrasa.edu.bd",
+      passwordHash: hashPassword("Jamia@Muhtamim2026!", "jamia-salt-1001"),
+      role: Role.MUHTAMIM,
+      is2faEnabled: true,
+    },
+    {
+      staffId: "STF-1002",
+      name: "মাওলানা মুফতি কামরুল ইসলাম (নাযিমে তা'লীমাত)",
+      phone: "+8801712345602",
+      email: "nazim@jamiamadrasa.edu.bd",
+      passwordHash: hashPassword("Jamia@Nazim2026!", "jamia-salt-1002"),
+      role: Role.NAZIM_E_TALIMAT,
+      is2faEnabled: true,
+    },
+    {
+      staffId: "STF-1003",
+      name: "মুফতি আব্দুল মালেক কাসেমী (প্রধান মুফতি)",
+      phone: "+8801712345603",
+      email: "chiefmufti@jamiamadrasa.edu.bd",
+      passwordHash: hashPassword("Jamia@Mufti2026!", "jamia-salt-1003"),
+      role: Role.CHIEF_MUFTI,
+      is2faEnabled: true,
+    },
+    {
+      staffId: "STF-1004",
+      name: "মুফতি যাকারিয়া মাহমুদ (মুফতিয়ে সানি)",
+      phone: "+8801712345604",
+      email: "muftisani@jamiamadrasa.edu.bd",
+      passwordHash: hashPassword("Jamia@Sani2026!", "jamia-salt-1004"),
+      role: Role.MUFTI_SANI,
+      is2faEnabled: true,
+    },
+    {
+      staffId: "STF-1005",
+      name: "মাওলানা হাবিবুল্লাহ (হিসাবরক্ষক)",
+      phone: "+8801712345605",
+      email: "accounts@jamiamadrasa.edu.bd",
+      passwordHash: hashPassword("Jamia@Accounts2026!", "jamia-salt-1005"),
+      role: Role.ACCOUNTANT,
+      is2faEnabled: true,
+    },
+    {
+      staffId: "STF-1006",
+      name: "হাফেজ কারী মোস্তফা কামাল (হিফজ উস্তাদ)",
+      phone: "+8801712345606",
+      email: "hifzustad@jamiamadrasa.edu.bd",
+      passwordHash: hashPassword("Jamia@Hifz2026!", "jamia-salt-1006"),
+      role: Role.HIFZ_USTAD,
+      is2faEnabled: true,
+    },
+    {
+      staffId: null,
+      name: "জনাব রফিকুল ইসলাম (অভিভাবক)",
+      phone: "+8801811223344",
+      email: "guardian.rafiq@example.com",
+      passwordHash: hashPassword("Guardian@2026!", "jamia-salt-2001"),
+      role: Role.GUARDIAN,
+      is2faEnabled: false,
+    },
+    {
+      staffId: null,
+      name: "জনাব শহীদুল্লাহ (অভিভাবক)",
+      phone: "+8801911223355",
+      email: "guardian.shahid@example.com",
+      passwordHash: hashPassword("Guardian@2026!", "jamia-salt-2002"),
+      role: Role.GUARDIAN,
+      is2faEnabled: false,
+    },
+  ];
+
+  const userByPhone: Record<string, string> = {};
+  for (const u of seedUsers) {
+    const saved = await prisma.user.upsert({
+      where: { phone: u.phone },
+      update: {
+        staffId: u.staffId,
+        name: u.name,
+        email: u.email,
+        role: u.role,
+        is2faEnabled: u.is2faEnabled,
+        isActive: true,
+      },
+      create: u,
+    });
+    userByPhone[u.phone] = saved.id;
+  }
+
+  const ustadId = userByPhone["+8801712345606"];
+  const nazimId = userByPhone["+8801712345602"];
+  const chiefMuftiId = userByPhone["+8801712345603"];
+  const muftiSaniId = userByPhone["+8801712345604"];
+  const muhtamimId = userByPhone["+8801712345601"];
+  const guardian1Id = userByPhone["+8801811223344"];
+  const guardian2Id = userByPhone["+8801911223355"];
+
+  // --------------------------------------------------------------------------
+  // 3. Students & Admission Applications
+  // --------------------------------------------------------------------------
+  const student1 = await prisma.student.upsert({
+    where: { rollNumber: "JM-1448-H001" },
+    update: {},
+    create: {
+      rollNumber: "JM-1448-H001",
+      nameBn: "মুহাম্মদ আব্দুল্লাহ আল-মামুন",
+      nameEn: "Muhammad Abdullah Al-Mamun",
+      departmentId: deptBySlug["hifzul-quran"],
+      section: "হালকা-ক (হাফেজ মোস্তফা)",
+      residentialType: ResidentialType.ABASHIK_BOARDING,
+      isLillahOrphan: false,
+      monthlyKhoraki: 2500,
+      guardianId: guardian1Id,
+      isActive: true,
+    },
+  });
+
+  const student2 = await prisma.student.upsert({
+    where: { rollNumber: "JM-1448-H002" },
+    update: {},
+    create: {
+      rollNumber: "JM-1448-H002",
+      nameBn: "হাফেজ আহমাদুল্লাহ তামিম",
+      nameEn: "Hafez Ahmadullah Tamim",
+      departmentId: deptBySlug["hifzul-quran"],
+      section: "হালকা-ক (হাফেজ মোস্তফা)",
+      residentialType: ResidentialType.ABASHIK_BOARDING,
+      isLillahOrphan: true,
+      monthlyKhoraki: 0,
+      guardianId: guardian2Id,
+      isActive: true,
+    },
+  });
+
+  const student3 = await prisma.student.upsert({
+    where: { rollNumber: "JM-1448-K014" },
+    update: {},
+    create: {
+      rollNumber: "JM-1448-K014",
+      nameBn: "তাওহীদুল ইসলাম সিয়াম",
+      nameEn: "Tawhidul Islam Siam",
+      departmentId: deptBySlug["kitab-jamat"],
+      section: "জামাতে হেদায়াতুন্নাহু",
+      residentialType: ResidentialType.ONABASHIK_DAY,
+      isLillahOrphan: false,
+      monthlyKhoraki: 0,
+      guardianId: guardian1Id,
+      isActive: true,
+    },
+  });
+
+  await prisma.admissionApplication.upsert({
+    where: { rollNumber: "ADM-1448-0101" },
+    update: {},
+    create: {
+      rollNumber: "ADM-1448-0101",
+      hijriSession: "১৪৪৮ হিজরি",
+      studentNameBn: "মুহাম্মদ আনাস বিন সাইদ",
+      studentNameEn: "Muhammad Anas Bin Sayeed",
+      dateOfBirth: new Date("2015-03-14T00:00:00.000Z"),
+      birthRegOrNidEnc: "ENC:breg_20151591023489123",
+      departmentId: deptBySlug["noorani-maktab"],
+      residentialType: ResidentialType.ABASHIK_BOARDING,
+      guardianName: "মোঃ সাইদুর রহমান",
+      guardianPhone: "+8801722334455",
+      previousMadrasa: "দারুল কুরআন নূরানী একাডেমি, চট্টগ্রাম",
+      verificationHash: sha256("ADM-1448-0101|jamia-madrasa"),
+      status: AdmissionStatus.PENDING_EXAM,
+    },
+  });
+
+  // --------------------------------------------------------------------------
+  // 4. Hifz Sabaq Logs, Exam Results, Gatepass & SMS Logs
+  // --------------------------------------------------------------------------
+  const existingHifzCount = await prisma.hifzSabaqLog.count();
+  if (existingHifzCount === 0) {
+    await prisma.hifzSabaqLog.createMany({
+      data: [
+        {
+          studentId: student1.id,
+          ustadId,
+          logDate: new Date("2026-12-17T08:30:00.000Z"),
+          sabaqPara: 18,
+          sabaqPage: "পৃষ্ঠা ১২-১৩ (সূরা মুমিনূন)",
+          satSabaqGrade: "মুমতায (A+)",
+          amukhtaAmount: "১.৫ পারা (পারা ১১–১২)",
+          attendance: AttendanceStatus.PRESENT,
+          ustadRemark: "তাজবীদ ও গুন্নাহ মাশাআল্লাহ অত্যন্ত সুন্দর হয়েছে।",
+          smsSent: true,
+        },
+        {
+          studentId: student1.id,
+          ustadId,
+          logDate: new Date("2026-12-18T08:30:00.000Z"),
+          sabaqPara: 18,
+          sabaqPage: "পৃষ্ঠা ১৪-১৫ (সূরা নূর)",
+          satSabaqGrade: "জাইয়্যিদ জিদ্দান (A)",
+          amukhtaAmount: "২ পারা (পারা ১৩–১৪)",
+          attendance: AttendanceStatus.PRESENT,
+          ustadRemark: "সাত সবক আরও একটু মশক করা প্রয়োজন।",
+          smsSent: true,
+        },
+        {
+          studentId: student2.id,
+          ustadId,
+          logDate: new Date("2026-12-18T09:00:00.000Z"),
+          sabaqPara: 29,
+          sabaqPage: "পৃষ্ঠা ৬-৮ (সূরা জিন ও মুযযাম্মিল)",
+          satSabaqGrade: "মুমতায (A+)",
+          amukhtaAmount: "৩ পারা (পারা ২৫–২৭)",
+          attendance: AttendanceStatus.PRESENT,
+          ustadRemark: "ইনশাআল্লাহ আগামী মাসে খতম সম্পন্ন হবে।",
+          smsSent: true,
+        },
+      ],
+    });
+  }
+
+  await prisma.examResult.upsert({
+    where: { verificationHash: sha256("JM-1448-K014|1447|FIRST_TERM") },
+    update: {},
+    create: {
+      studentId: student3.id,
+      hijriYear: "১৪৪৭-১৪৪৮ হিজরি",
+      examTerm: "প্রথম সাময়িক পরীক্ষা",
+      subjectScores: [
+        { subject: "হেদায়াতুন্নাহু", obtained: 94, max: 100 },
+        { subject: "নূরুল ঈযাহ (ফিকহ)", obtained: 91, max: 100 },
+        { subject: "ইলমুস সীগাহ", obtained: 88, max: 100 },
+        { subject: "কাসাসুন নাবিয়্যীন", obtained: 95, max: 100 },
+        { subject: "বাংলা ও সাধারণ জ্ঞান", obtained: 90, max: 100 },
+      ],
+      totalMarks: 458,
+      maxMarks: 500,
+      meritPosition: 2,
+      verificationHash: sha256("JM-1448-K014|1447|FIRST_TERM"),
+    },
+  });
+
+  const existingGatepass = await prisma.gatepassRequest.count();
+  if (existingGatepass === 0) {
+    await prisma.gatepassRequest.create({
+      data: {
+        studentId: student1.id,
+        requestedByName: "জনাব রফিকুল ইসলাম",
+        reason: "পারিবারিক জরুরি প্রয়োজন (বড় বোনের বিবাহ অনুষ্ঠান)",
+        leaveDays: 2,
+        makerUstadName: "হাফেজ কারী মোস্তফা কামাল",
+        status: GatepassStatus.APPROVED,
+        approvedById: nazimId,
+        guardianSmsSent: true,
+      },
+    });
+  }
+
+  const existingSmsCount = await prisma.smsLog.count();
+  if (existingSmsCount === 0) {
+    await prisma.smsLog.create({
+      data: {
+        phone: "+8801811223344",
+        category: "HIFZ_DAILY_REPORT",
+        message:
+          "আসসালামু আলাইকুম। আপনার সন্তান মুহাম্মদ আব্দুল্লাহ আজ সূরা নূর ২ পৃষ্ঠা সবক শুনিয়েছে (গ্রেড: মুমতায)। - জামিয়া মাদ্রাসা",
+        status: "DELIVERED",
+      },
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 5. Shariah-Separated Donations & Khoraki Payments
+  // --------------------------------------------------------------------------
+  await prisma.donation.upsert({
+    where: { receiptNo: "JM-DON-1448-0001" },
+    update: {},
+    create: {
+      receiptNo: "JM-DON-1448-0001",
+      fundType: FundType.LILLAH_BOARDING,
+      amountBdt: 10000,
+      donorName: "আলহাজ্ব মিজানুর রহমান",
+      donorPhone: "+8801711002233",
+      donorEmail: "mizanur@example.com",
+      channel: PaymentChannel.BKASH,
+      gatewayTrxId: "BKX948271001",
+      status: DonationStatus.AUTO_VERIFIED,
+      smsReceiptSent: true,
+      verificationHash: sha256("JM-DON-1448-0001|10000|LILLAH_BOARDING"),
+    },
+  });
+
+  await prisma.donation.upsert({
+    where: { receiptNo: "JM-DON-1448-0002" },
+    update: {},
+    create: {
+      receiptNo: "JM-DON-1448-0002",
+      fundType: FundType.ZAKAT_FITRAH_TAMLIK,
+      amountBdt: 25000,
+      donorName: "ডা. ফয়সাল আহমেদ",
+      donorPhone: "+8801819005544",
+      channel: PaymentChannel.BANK_TRANSFER,
+      gatewayTrxId: "IBBL-20261218-7712",
+      status: DonationStatus.AUTO_VERIFIED,
+      smsReceiptSent: true,
+      verificationHash: sha256("JM-DON-1448-0002|25000|ZAKAT_FITRAH_TAMLIK"),
+    },
+  });
+
+  await prisma.khorakiPayment.upsert({
+    where: { receiptNo: "JM-KHR-1448-0001" },
+    update: {},
+    create: {
+      receiptNo: "JM-KHR-1448-0001",
+      studentId: student1.id,
+      billingMonth: "ডিসেম্বর ২০২৬",
+      amountBdt: 2500,
+      channel: PaymentChannel.NAGAD,
+      gatewayTrxId: "NGD88210455",
+      status: DonationStatus.AUTO_VERIFIED,
+    },
+  });
+
+  // --------------------------------------------------------------------------
+  // 6. Darul Ifta Verified Fatwas (with Arabic Kitab Hawala)
+  // --------------------------------------------------------------------------
+  const fatwasData = [
+    {
+      fatwaNumber: "FTW-1448-0101",
+      trackingCode: "DI-480101",
+      category: "যাকাত ও ফিতরা",
+      askerName: "মোঃ ইমরান হোসাইন",
+      askerPhone: "+8801755667788",
+      questionTitleBn: "মাদ্রাসার লিল্লাহ বোর্ডিংয়ে যাকাতের অর্থ প্রদানের শরয়ী বিধান কী?",
+      questionBodyBn:
+        "সম্মানিত মুফতি সাহেব, আমাদের এলাকার অনেকেই কওমি মাদ্রাসার এতিম ও গরিব ছাত্রদের খোরাকির জন্য যাকাতের টাকা দিতে চান। মাদ্রাসা কর্তৃপক্ষ কি সরাসরি লিল্লাহ বোর্ডিংয়ের তহবিলে যাকাত গ্রহণ করে তা তামলীকের মাধ্যমে ব্যয় করতে পারবে?",
+      answerBodyBn:
+        "বিসমিল্লাহির রাহমানির রাহীম। শরীয়তের দৃষ্টিতে যাকাত আদায় সহীহ হওয়ার জন্য তামলীক (অর্থাৎ যাকাত গ্রহণের উপযুক্ত দরিদ্র ও অসহায় ব্যক্তিকে মালিক বানিয়ে দেওয়া) শর্ত। মাদ্রাসা কর্তৃপক্ষ যদি যাকাতের অর্থ সম্পূর্ণ পৃথক তহবিলে সংরক্ষণ করে এবং তা বালেগ বা বুঝমান এতিম ও গরিব ছাত্রদের সরাসরি মালিকানায় (খাবার, পোশাক বা ভাতা হিসেবে) পৌঁছে দেয়—তবে যাকাত সম্পূর্ণরূপে আদায় হয়ে যাবে। তবে যাকাতের অর্থ দিয়ে মাদ্রাসার ভবন নির্মাণ বা শিক্ষকদের বেতন প্রদান করা জায়েয নয়।",
+      arabicHawalaRtl:
+        "يُشْتَرَطُ فِي صِحَّةِ أَدَاءِ الزَّكَاةِ التَّمْلِيكُ لِلْفَقِيرِ، فَإِنْ قَبَضَهَا الْوَكِيلُ وَمَلَّكَهَا لِطَلَبَةِ الْعِلْمِ الْفُقَرَاءِ جَازَ وَصَحَّتْ الزَّكَاةُ. (الفتاوى الهندية: ١/١٧٠؛ رد المحتار: ٢/٢٥٧)",
+      status: FatwaStatus.PUBLISHED_WITH_SEAL,
+      makerId: muftiSaniId,
+      checkerId: chiefMuftiId,
+      hijriDateLabel: "২০ জুমাদাল উখরা ১৪৪৮ হিজরি",
+      publishedAt: new Date("2026-12-13T10:00:00.000Z"),
+    },
+    {
+      fatwaNumber: "FTW-1448-0102",
+      trackingCode: "DI-480102",
+      category: "সালাত ও তিলাওয়াত",
+      askerName: "হাফেজ মাওলানা সাদিক",
+      askerPhone: "+8801833445566",
+      questionTitleBn: "তারাবীহ নামাজে খতম কুরআন পড়ার সময় আয়াত ছুটে গেলে করণীয় কী?",
+      questionBodyBn:
+        "তারাবীহ নামাজে ইমামতি করার সময় ভুলবশত কোনো সূরার দুই-একটি আয়াত বাদ পড়ে গেলে খতম পূর্ণ করার জন্য পরের রাকাতে বা পরের দিন তা পড়ে নিলে কি খতম শুদ্ধ হবে?",
+      answerBodyBn:
+        "হ্যাঁ, কোনো আয়াত বা অংশ ভুলবশত ছুটে গেলে স্মরণ হওয়া মাত্র পরবর্তী রাকাতে কিংবা পরবর্তী রাতের তারাবীহে ছুটে যাওয়া আয়াতগুলো তিলাওয়াত করে নিলে কুরআন খতম পূর্ণ ও সহীহ হয়ে যাবে। তবে ইমাম ও সামে' (শ্রোতা) উভয়ের উচিত সতর্কতার সাথে প্রতি রাকাতের অংশ মিলিয়ে নেওয়া।",
+      arabicHawalaRtl:
+        "وَلَوْ تَرَكَ آيَةً أَوْ سُورَةً فِي التَّرَاوِيحِ سَهْوًا يُسْتَحَبُّ لَهُ أَنْ يَقْرَأَهَا فِي الرَّكْعَةِ الثَّانِيَةِ أَوْ فِي لَيْلَةٍ أُخْرَى لِيَحْصُلَ لَهُ الْخَتْمُ كَامِلًا. (رد المحتار: ٢/٤٩٧)",
+      status: FatwaStatus.PUBLISHED_WITH_SEAL,
+      makerId: muftiSaniId,
+      checkerId: chiefMuftiId,
+      hijriDateLabel: "২২ জুমাদাল উখরা ১৪৪৮ হিজরি",
+      publishedAt: new Date("2026-12-15T10:00:00.000Z"),
+    },
+    {
+      fatwaNumber: "FTW-1448-0103",
+      trackingCode: "DI-480103",
+      category: "মুআমালাত ও ব্যবসা",
+      askerName: "হাজী আব্দুল কাদির",
+      askerPhone: "+8801922334411",
+      questionTitleBn: "অগ্রিম মূল্য পরিশোধ করে অনলাইনে পণ্য ক্রয় (বাইয়ে সালাম) করার বিধান কী?",
+      questionBodyBn:
+        "বর্তমানে ই-কমার্সের মাধ্যমে পণ্য হাতে পাওয়ার আগেই অগ্রিম সম্পূর্ণ টাকা পরিশোধ করে অর্ডার করা হয়। শরীয়তের দৃষ্টিতে এই লেনদেন বৈধ কি না?",
+      answerBodyBn:
+        "বিক্রেতার নিকট পণ্যটি বিদ্যমান থাকলে এবং পণ্যের গুণাগুণ, পরিমাণ, মূল্য ও ডেলিভারির সময় স্পষ্টভাবে নির্ধারিত থাকলে অগ্রিম মূল্য পরিশোধ করে অনলাইনে ক্রয়-বিক্রয় শরীয়তসম্মত ও জায়েয। তবে অস্পষ্টতা বা প্রতারণামূলক শর্ত থাকলে তা বৈধ হবে না।",
+      arabicHawalaRtl:
+        "الْبَيْعُ يَنْعَقِدُ بِالْإِيجَابِ وَالْقَبُولِ إِذَا كَانَ الْمَبِيعُ مَعْلُومًا وَالثَّمَنُ مَعْلُومًا وَانْتَفَى الْغَرَرُ. (الهداية: ٣/٢٢)",
+      status: FatwaStatus.PUBLISHED_WITH_SEAL,
+      makerId: muftiSaniId,
+      checkerId: chiefMuftiId,
+      hijriDateLabel: "২৪ জুমাদাল উখরা ১৪৪৮ হিজরি",
+      publishedAt: new Date("2026-12-17T11:30:00.000Z"),
+    },
+    {
+      fatwaNumber: "FTW-1448-0104",
+      trackingCode: "DI-480104",
+      category: "কুরবানি ও মান্নত",
+      askerName: "আব্দুল হাকীম",
+      askerPhone: "+8801611223344",
+      questionTitleBn: "বিদেশ থেকে প্রবাসীর পাঠানো টাকায় দেশে কুরবানি করার মাসআলা",
+      questionBodyBn:
+        "আমি প্রবাসে থাকি, আমার পক্ষ থেকে দেশে আমার পিতা কুরবানি করলে কি আমার ওয়াজিব কুরবানি আদায় হবে?",
+      answerBodyBn:
+        "খসড়া উত্তর প্রস্তুত করা হয়েছে — প্রধান মুফতি সাহেবের চূড়ান্ত পর্যালোচনা ও সিলমোহরের অপেক্ষায়।",
+      arabicHawalaRtl:
+        "تَجُوزُ النِّيَابَةُ فِي الْأُضْحِيَةِ بِإِذْنِ الْمُوكِّلِ. (بدائع الصنائع: ٥/٦٧)",
+      status: FatwaStatus.DRAFTED_BY_MUFTI_SANI,
+      makerId: muftiSaniId,
+      checkerId: null,
+      hijriDateLabel: "২৫ জুমাদাল উখরা ১৪৪৮ হিজরি",
+      publishedAt: null,
+    },
+  ];
+
+  for (const fatwa of fatwasData) {
+    await prisma.fatwa.upsert({
+      where: { fatwaNumber: fatwa.fatwaNumber },
+      update: fatwa,
+      create: fatwa,
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 7. Notices & Digital Library
+  // --------------------------------------------------------------------------
+  const existingNotices = await prisma.notice.count();
+  if (existingNotices === 0) {
+    await prisma.notice.createMany({
+      data: [
+        {
+          titleBn: "১৪৪৮ হিজরি নতুন শিক্ষাবর্ষে ভর্তি বিজ্ঞপ্তি ও নিয়মাবলী",
+          summaryBn:
+            "নূরানী, হিফজুল কুরআন ও কিতাব বিভাগের সকল জামাতে নতুন ছাত্র ভর্তি কার্যক্রম অনলাইনে এবং মাদ্রাসা অফিসে চলমান রয়েছে।",
+          category: "ভর্তি বিজ্ঞপ্তি",
+          hijriDateLabel: "২৫ জুমাদাল উখরা ১৪৪৮ হিজরি",
+          pdfUrl: "/notices/admission-1448.pdf",
+          isPinned: true,
+        },
+        {
+          titleBn: "প্রথম সাময়িক পরীক্ষার সময়সূচি ও আসন বিন্যাস",
+          summaryBn:
+            "কিতাব ও হিফজ বিভাগের প্রথম সাময়িক পরীক্ষার রুটিন ও হলরুম আসন বিন্যাস প্রকাশ করা হয়েছে।",
+          category: "পরীক্ষা",
+          hijriDateLabel: "২২ জুমাদাল উখরা ১৪৪৮ হিজরি",
+          pdfUrl: "/notices/first-term-routine-1448.pdf",
+          isPinned: true,
+        },
+        {
+          titleBn: "লিল্লাহ বোর্ডিং ও যাকাত তহবিল সহায়তা আবেদন",
+          summaryBn:
+            "এতিম ও অসচ্ছল আবাসিক শিক্ষার্থীদের লিল্লাহ বোর্ডিং ফ্রি খোরাকির জন্য অভিভাবকদের নির্ধারিত ফরমে আবেদন করার আহ্বান।",
+          category: "লিল্লাহ বোর্ডিং",
+          hijriDateLabel: "১৮ জুমাদাল উখরা ১৪৪৮ হিজরি",
+          pdfUrl: null,
+          isPinned: false,
+        },
+      ],
+    });
+  }
+
+  const existingLibCount = await prisma.digitalLibraryItem.count();
+  if (existingLibCount === 0) {
+    await prisma.digitalLibraryItem.createMany({
+      data: [
+        {
+          type: LibraryItemType.KITAB_PDF,
+          titleBn: "নূরানী তাজবীদ শিক্ষা ও মাখরাজ গাইড",
+          authorOrSpeaker: "দারুল ক্বিরাত ও তাজবীদ বিভাগ",
+          resourceUrl: "/library/noorani-tajweed-guide.pdf",
+          metaLabel: "PDF • ৪৮ পৃষ্ঠা",
+        },
+        {
+          type: LibraryItemType.KITAB_PDF,
+          titleBn: "তা'লীমুল ইসলাম (১ম থেকে ৪র্থ খণ্ড সমন্বিত)",
+          authorOrSpeaker: "মুফতি কিফায়াতুল্লাহ রহ.",
+          resourceUrl: "/library/talimul-islam.pdf",
+          metaLabel: "PDF • ১৬০ পৃষ্ঠা",
+        },
+        {
+          type: LibraryItemType.YOUTUBE_BAYAN,
+          titleBn: "ইলমে দ্বীন ও তাযকিয়ায়ে নফসের গুরুত্ব",
+          authorOrSpeaker: "আল্লামা মাওলানা মুহাম্মদ আব্দুর রহমান",
+          resourceUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+          metaLabel: "বয়ান • ৪২ মিনিট",
+        },
+      ],
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // 8. Append-Only Audit Log Entry
+  // --------------------------------------------------------------------------
+  const existingSeedAudit = await prisma.auditLog.count({
+    where: { action: "DATABASE_SEED_INITIALIZED" },
+  });
+  if (existingSeedAudit === 0) {
+    await prisma.auditLog.create({
+      data: {
+        actorId: muhtamimId,
+        actorRole: Role.MUHTAMIM,
+        action: "DATABASE_SEED_INITIALIZED",
+        targetType: "SYSTEM",
+        targetId: "phase-0-seed",
+        ipAddress: "127.0.0.1",
+        metadata: {
+          departments: 4,
+          staffAndGuardians: seedUsers.length,
+          fatwas: fatwasData.length,
+          hijriSession: "1448 AH",
+        },
+      },
+    });
+  }
+
+  console.log("Jamia Madrasa Neon PostgreSQL seed completed successfully.");
+}
+
+main()
+  .catch((error) => {
+    console.error("Seed failed:", error);
+    process.exit(1);
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
+  });

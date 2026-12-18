@@ -1,0 +1,405 @@
+// ============================================================================
+// Jamia Madrasa (জামিয়া মাদ্রাসা) — Neon Serverless PostgreSQL Schema
+// Prisma v6 + pg_trgm (Bangla/Arabic/English fuzzy search)
+// Strictly Zero-Docker: uses Neon pooled DATABASE_URL + unpooled DIRECT_URL
+// ============================================================================
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  directUrl  = env("DIRECT_URL")
+  extensions = [pg_trgm]
+}
+
+// ----------------------------------------------------------------------------
+// Enums
+// ----------------------------------------------------------------------------
+
+enum Role {
+  MUHTAMIM
+  NAZIM_E_TALIMAT
+  CHIEF_MUFTI
+  MUFTI_SANI
+  ACCOUNTANT
+  HIFZ_USTAD
+  GUARDIAN
+}
+
+enum ResidentialType {
+  ABASHIK_BOARDING
+  ONABASHIK_DAY
+}
+
+enum AdmissionStatus {
+  PENDING_EXAM
+  ADMITTED
+  REJECTED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LEAVE
+}
+
+enum GatepassStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum FundType {
+  LILLAH_BOARDING
+  ZAKAT_FITRAH_TAMLIK
+  MOSQUE_CONSTRUCTION
+  GENERAL_SADAQAH
+}
+
+enum PaymentChannel {
+  BKASH
+  NAGAD
+  ROCKET
+  SSLCOMMERZ_CARD
+  BANK_TRANSFER
+  CASH_OFFICE
+}
+
+enum DonationStatus {
+  INITIATED
+  AUTO_VERIFIED
+  FAILED
+  REFUNDED
+}
+
+enum FatwaStatus {
+  INCOMING_QUESTION
+  DRAFTED_BY_MUFTI_SANI
+  REVISION_REQUESTED
+  PUBLISHED_WITH_SEAL
+}
+
+enum LibraryItemType {
+  KITAB_PDF
+  YOUTUBE_BAYAN
+}
+
+// ----------------------------------------------------------------------------
+// 1. Auth & Security
+// ----------------------------------------------------------------------------
+
+model User {
+  id           String   @id @default(cuid())
+  staffId      String?  @unique
+  name         String
+  phone        String   @unique
+  email        String?  @unique
+  passwordHash String
+  role         Role
+  is2faEnabled Boolean  @default(true)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  otpCodes           OtpCode[]
+  auditLogs          AuditLog[]
+  guardedStudents    Student[]         @relation("GuardianStudents")
+  hifzLogs           HifzSabaqLog[]    @relation("UstadHifzLogs")
+  approvedGatepasses GatepassRequest[] @relation("ApprovedGatepasses")
+  draftedFatwas      Fatwa[]           @relation("FatwaMaker")
+  checkedFatwas      Fatwa[]           @relation("FatwaChecker")
+
+  @@index([role, isActive])
+}
+
+model OtpCode {
+  id        String   @id @default(cuid())
+  userId    String
+  codeHash  String
+  expiresAt DateTime
+  used      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, used, expiresAt])
+}
+
+/// Append-only audit trail. Application code must never update or delete rows.
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actorRole  String
+  action     String
+  targetType String
+  targetId   String
+  ipAddress  String?
+  metadata   Json
+  createdAt  DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([targetType, targetId])
+  @@index([actorId, createdAt])
+  @@index([createdAt])
+}
+
+// ----------------------------------------------------------------------------
+// 2. Academic & Admission
+// ----------------------------------------------------------------------------
+
+model Department {
+  id             String   @id @default(cuid())
+  slug           String   @unique
+  nameBn         String
+  nameEn         String
+  durationLabel  String
+  descriptionBn  String
+  syllabusPdfUrl String?
+  displayOrder   Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  applications AdmissionApplication[]
+  students     Student[]
+
+  @@index([displayOrder])
+}
+
+model AdmissionApplication {
+  id               String          @id @default(cuid())
+  rollNumber       String          @unique
+  hijriSession     String
+  studentNameBn    String
+  studentNameEn    String
+  dateOfBirth      DateTime
+  birthRegOrNidEnc String
+  departmentId     String
+  residentialType  ResidentialType
+  guardianName     String
+  guardianPhone    String
+  previousMadrasa  String?
+  photoUrl         String?
+  verificationHash String          @unique
+  status           AdmissionStatus @default(PENDING_EXAM)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+
+  @@index([departmentId, status])
+  @@index([guardianPhone])
+}
+
+model Student {
+  id              String          @id @default(cuid())
+  rollNumber      String          @unique
+  nameBn          String
+  nameEn          String
+  departmentId    String
+  section         String?
+  residentialType ResidentialType
+  isLillahOrphan  Boolean         @default(false)
+  monthlyKhoraki  Int             @default(2500)
+  guardianId      String
+  isActive        Boolean         @default(true)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  department       Department        @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  guardian         User              @relation("GuardianStudents", fields: [guardianId], references: [id], onDelete: Restrict)
+  hifzLogs         HifzSabaqLog[]
+  examResults      ExamResult[]
+  gatepassRequests GatepassRequest[]
+  khorakiPayments  KhorakiPayment[]
+
+  @@index([departmentId, isActive])
+  @@index([guardianId])
+}
+
+// ----------------------------------------------------------------------------
+// 3. Hifz Tracker, Results, Gatepass & SMS
+// ----------------------------------------------------------------------------
+
+model HifzSabaqLog {
+  id             String           @id @default(cuid())
+  studentId      String
+  ustadId        String
+  logDate        DateTime         @default(now())
+  sabaqPara      Int
+  sabaqPage      String
+  satSabaqGrade  String
+  amukhtaAmount  String
+  attendance     AttendanceStatus @default(PRESENT)
+  ustadRemark    String?
+  smsSent        Boolean          @default(false)
+  createdAt      DateTime         @default(now())
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  ustad   User    @relation("UstadHifzLogs", fields: [ustadId], references: [id], onDelete: Restrict)
+
+  @@index([studentId, logDate])
+  @@index([ustadId, logDate])
+}
+
+model ExamResult {
+  id               String   @id @default(cuid())
+  studentId        String
+  hijriYear        String
+  examTerm         String
+  subjectScores    Json
+  totalMarks       Int
+  maxMarks         Int
+  meritPosition    Int?
+  verificationHash String   @unique
+  publishedAt      DateTime @default(now())
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([studentId, hijriYear])
+}
+
+model GatepassRequest {
+  id              String         @id @default(cuid())
+  studentId       String
+  requestedByName String
+  reason          String
+  leaveDays       Int
+  makerUstadName  String
+  status          GatepassStatus @default(PENDING)
+  approvedById    String?
+  guardianSmsSent Boolean        @default(false)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  student    Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  approvedBy User?   @relation("ApprovedGatepasses", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  @@index([studentId, status])
+  @@index([status, createdAt])
+}
+
+model SmsLog {
+  id        String   @id @default(cuid())
+  phone     String
+  category  String
+  message   String
+  status    String
+  createdAt DateTime @default(now())
+
+  @@index([phone, createdAt])
+  @@index([category, createdAt])
+}
+
+// ----------------------------------------------------------------------------
+// 4. Shariah-Separated Financial Ledger
+// ----------------------------------------------------------------------------
+
+model Donation {
+  id               String         @id @default(cuid())
+  receiptNo        String         @unique
+  fundType         FundType
+  amountBdt        Int
+  donorName        String
+  donorPhone       String
+  donorEmail       String?
+  channel          PaymentChannel
+  gatewayTrxId     String?        @unique
+  status           DonationStatus @default(INITIATED)
+  webhookPayload   Json?
+  smsReceiptSent   Boolean        @default(false)
+  verificationHash String         @unique
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  @@index([fundType, status])
+  @@index([donorPhone])
+  @@index([createdAt])
+}
+
+model KhorakiPayment {
+  id           String         @id @default(cuid())
+  receiptNo    String         @unique
+  studentId    String
+  billingMonth String
+  amountBdt    Int
+  channel      PaymentChannel
+  gatewayTrxId String?        @unique
+  status       DonationStatus @default(INITIATED)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
+
+  @@index([studentId, billingMonth])
+  @@index([status])
+}
+
+// ----------------------------------------------------------------------------
+// 5. Darul Ifta (Maker-Checker + pg_trgm Multilingual Fuzzy Search)
+// ----------------------------------------------------------------------------
+
+model Fatwa {
+  id              String      @id @default(cuid())
+  fatwaNumber     String      @unique
+  trackingCode    String      @unique
+  category        String
+  askerName       String?
+  askerPhone      String
+  questionTitleBn String
+  questionBodyBn  String
+  answerBodyBn    String?
+  arabicHawalaRtl String?
+  status          FatwaStatus @default(INCOMING_QUESTION)
+  makerId         String?
+  checkerId       String?
+  hijriDateLabel  String?
+  publishedAt     DateTime?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  maker   User? @relation("FatwaMaker", fields: [makerId], references: [id], onDelete: SetNull)
+  checker User? @relation("FatwaChecker", fields: [checkerId], references: [id], onDelete: SetNull)
+
+  @@index([status, publishedAt])
+  @@index([category])
+  @@index([questionTitleBn(ops: raw("gin_trgm_ops"))], type: Gin)
+  @@index([questionBodyBn(ops: raw("gin_trgm_ops"))], type: Gin)
+  @@index([answerBodyBn(ops: raw("gin_trgm_ops"))], type: Gin)
+  @@index([arabicHawalaRtl(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
+// ----------------------------------------------------------------------------
+// 6. Notices & Digital Library
+// ----------------------------------------------------------------------------
+
+model Notice {
+  id             String   @id @default(cuid())
+  titleBn        String
+  summaryBn      String
+  category       String
+  hijriDateLabel String
+  pdfUrl         String?
+  isPinned       Boolean  @default(false)
+  publishedAt    DateTime @default(now())
+
+  @@index([isPinned, publishedAt])
+  @@index([category])
+}
+
+model DigitalLibraryItem {
+  id              String          @id @default(cuid())
+  type            LibraryItemType
+  titleBn         String
+  authorOrSpeaker String
+  thumbnailUrl    String?
+  resourceUrl     String
+  metaLabel       String?
+  createdAt       DateTime        @default(now())
+
+  @@index([type, createdAt])
+}

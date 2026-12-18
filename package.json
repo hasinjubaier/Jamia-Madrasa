@@ -6,7 +6,8 @@
     "dev": "node scripts/run-next.mjs dev",
     "build": "node scripts/run-next.mjs build",
     "start": "node scripts/run-next.mjs start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node scripts/run-vitest.mjs run"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -21,9 +22,10 @@
   },
   "devDependencies": {
     "@next/swc-wasm-nodejs": "^16.5.3",
+    "@rollup/wasm-node": "^4.71.1",
     "@tailwindcss/postcss": "^4.3.3",
     "@tailwindcss/turbopack": "4.3.3",
-    "@types/node": "^20",
+    "@types/node": "^24.19.5",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
@@ -32,6 +34,7 @@
     "prisma": "^6.19.3",
     "tailwindcss": "4.3.3",
     "tsx": "^4.23.16",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^3.2.7"
   }
 }

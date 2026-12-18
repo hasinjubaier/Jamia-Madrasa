@@ -17,7 +17,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "About Us", labelBn: "পরিচিতি", href: "/about" },
   { label: "Departments", labelBn: "বিভাগসমূহ", href: "/departments" },
   { label: "Admission", labelBn: "ভর্তি", href: "/admission" },
-  { label: "Lillah Donation", labelBn: "লিল্লাহ অনুদান", href: "/donate" },
+  { label: "Lillah Donation", labelBn: "লিল্লাহ অনুদান", href: "/donation" },
   { label: "Results", labelBn: "ফলাফল", href: "/results" },
   { label: "Darul Ifta", labelBn: "দারুল ইফতা", href: "/darul-ifta" },
   { label: "Notice Board", labelBn: "নোটিশ", href: "/notices" },
@@ -94,7 +94,7 @@ export function MainNavbar() {
               <span>Apply for Admission</span>
             </Link>
             <Link
-              href="/donate"
+              href="/donation"
               className="inline-flex items-center gap-1.5 rounded-full bg-[#C59B38] hover:bg-[#B0882C] px-3.5 xl:px-4 py-2 font-ui text-xs font-semibold text-white shadow-sm transition-colors whitespace-nowrap"
             >
               <span>Donate to Lillah Fund</span>
@@ -176,7 +176,7 @@ export function MainNavbar() {
                 <span>Apply for Admission</span>
               </Link>
               <Link
-                href="/donate"
+                href="/donation"
                 onClick={() => setDrawerOpen(false)}
                 className="flex w-full items-center justify-center gap-2 rounded-full bg-[#C59B38] hover:bg-[#B0882C] px-4 py-2.5 font-ui text-xs font-semibold text-white shadow-sm transition-colors"
               >

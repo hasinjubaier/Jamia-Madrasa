@@ -22,7 +22,7 @@ const QUICK_LINKS = [
 
 export function GlobalFooter() {
   return (
-    <footer className="bg-[#0B4631] text-white border-t-4 border-[#C59B38]">
+    <footer className="bg-[#0B4631] text-white border-t-4 border-[#C59B38] print:hidden">
       <div className="mx-auto max-w-[1380px] px-4 py-12 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-2 lg:grid-cols-4">
           {/* Column 1: Logo, Bangla Mission & Social Icon Circles */}

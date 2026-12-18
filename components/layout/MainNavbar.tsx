@@ -44,7 +44,7 @@ export function MainNavbar() {
 
   return (
     <>
-      <header className="sticky top-0 z-40 w-full bg-[#FFFFFF]/95 backdrop-blur-md border-b border-[#E5E7EB] shadow-[0_1px_3px_rgba(11,70,49,0.05)]">
+      <header className="sticky top-0 z-40 w-full bg-[#FFFFFF]/95 backdrop-blur-md border-b border-[#E5E7EB] shadow-[0_1px_3px_rgba(11,70,49,0.05)] print:hidden">
         <div className="mx-auto flex h-[74px] max-w-[1380px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
           {/* Left: Brand Logo */}
           <Link

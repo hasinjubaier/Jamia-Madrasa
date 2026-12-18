@@ -41,3 +41,17 @@
   unicode-bidi: isolate;
   line-height: 1.95;
 }
+
+/* Clean A4 Admit Card print isolation */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}

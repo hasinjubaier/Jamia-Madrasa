@@ -6,14 +6,12 @@ import {
   Inter,
   Playfair_Display,
 } from "next/font/google";
-import {
-  TopUtilityBarFallback,
-  TopUtilityBarServer,
-} from "@/components/layout/TopUtilityBarServer";
+import { TopUtilityBarFallback, TopUtilityBarServer } from "@/components/layout/TopUtilityBarServer";
 import { MainNavbar } from "@/components/layout/MainNavbar";
 import { GlobalFooter } from "@/components/layout/GlobalFooter";
 import { NavigationProgressBar } from "@/components/layout/NavigationProgressBar";
 import { PageTransitionWrapper } from "@/components/layout/PageTransitionWrapper";
+import { PublicChromeWrapper } from "@/components/layout/PublicChromeWrapper";
 import "./globals.css";
 
 const hindSiliguri = Hind_Siliguri({
@@ -70,14 +68,18 @@ export default function RootLayout({
         <Suspense fallback={null}>
           <NavigationProgressBar />
         </Suspense>
-        <Suspense fallback={<TopUtilityBarFallback />}>
-          <TopUtilityBarServer />
-        </Suspense>
-        <MainNavbar />
+        <PublicChromeWrapper>
+          <Suspense fallback={<TopUtilityBarFallback />}>
+            <TopUtilityBarServer />
+          </Suspense>
+          <MainNavbar />
+        </PublicChromeWrapper>
         <main className="flex-1">
           <PageTransitionWrapper>{children}</PageTransitionWrapper>
         </main>
-        <GlobalFooter />
+        <PublicChromeWrapper>
+          <GlobalFooter />
+        </PublicChromeWrapper>
       </body>
     </html>
   );

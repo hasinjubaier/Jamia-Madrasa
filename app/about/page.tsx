@@ -4,6 +4,8 @@ import { MuhtamimMessageCard } from "@/components/about/MuhtamimMessageCard";
 import { InstitutionalPillars } from "@/components/about/InstitutionalPillars";
 import { ShuraAndCampusSection } from "@/components/about/ShuraAndCampusSection";
 
+export const dynamic = "force-static";
+
 const ABOUT_TITLE = "আমাদের পরিচিতি | About Us — জামিয়া মাদ্রাসা";
 const ABOUT_DESCRIPTION =
   "জামিয়া মাদ্রাসার ইতিহাস, মুহতামিমের বাণী, লক্ষ্য ও উদ্দেশ্য, আল-হাইআতুল উলয়া ও বেফাক স্বীকৃতি, মজলিসে শূরা এবং ক্যাম্পাস অবকাঠামো।";

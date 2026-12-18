@@ -1,13 +1,13 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
-import { unstable_cache } from "next/cache";
-import prisma from "@/lib/prisma";
 import { toBanglaDigits } from "@/lib/hijri";
+import {
+  getCachedDepartments,
+  getCachedHomepageNotices,
+} from "@/lib/cache/public-queries";
 import { HeroSection } from "@/components/home/HeroSection";
 import { StatsStrip } from "@/components/home/StatsStrip";
-import {
-  ProgramsAndNotices,
-  type HomeNoticeItem,
-} from "@/components/home/ProgramsAndNotices";
+import { ProgramsAndNotices } from "@/components/home/ProgramsAndNotices";
 
 export const revalidate = 300;
 
@@ -35,68 +35,32 @@ const FALLBACK_NOORANI_HIFZ_DESC =
 const FALLBACK_KITAB_DAWRA_DESC =
   "মাদ্রাসার প্রাথমিক স্তর থেকে দাওরায়ে হাদিস ও উচ্চতর ফিকহ ও ইফতা শিক্ষা বিভাগ।";
 
-const FALLBACK_NOTICES: HomeNoticeItem[] = [
-  {
-    id: "fallback-notice-1",
-    titleBn: "১৪৪৮ হিজরি নতুন শিক্ষাবর্ষে ভর্তি বিজ্ঞপ্তি ও নিয়মাবলী",
-    isPinned: true,
-  },
-  {
-    id: "fallback-notice-2",
-    titleBn: "প্রথম সাময়িক পরীক্ষার সময়সূচি ও আসন বিন্যাস",
-    isPinned: false,
-  },
-  {
-    id: "fallback-notice-3",
-    titleBn: "লিল্লাহ বোর্ডিং ও যাকাত তহবিল সহায়তা আবেদন",
-    isPinned: false,
-  },
-];
+function HomeDynamicSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading programs and notices">
+      <StatsStrip departmentCountLabel="১২+" />
+      <div className="bg-[#F8F7F2] py-14 md:py-20">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 grid grid-cols-1 gap-6 lg:grid-cols-3">
+          {[1, 2, 3].map((n) => (
+            <div
+              key={n}
+              className="h-64 animate-pulse rounded-xl border border-[#E5E7EB] bg-white p-6"
+            >
+              <div className="h-6 w-40 rounded bg-[#EAF4EF]" />
+              <div className="mt-4 h-16 w-full rounded bg-[#F8F7F2]" />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
-const getCachedDepartments = unstable_cache(
-  async () =>
-    prisma.department.findMany({
-      orderBy: { displayOrder: "asc" },
-      select: {
-        slug: true,
-        descriptionBn: true,
-        displayOrder: true,
-      },
-    }),
-  ["home-departments"],
-  { revalidate: 300, tags: ["departments"] }
-);
-
-const getCachedTopNotices = unstable_cache(
-  async () =>
-    prisma.notice.findMany({
-      orderBy: [{ isPinned: "desc" }, { publishedAt: "desc" }],
-      take: 3,
-      select: {
-        id: true,
-        titleBn: true,
-        isPinned: true,
-      },
-    }),
-  ["home-top-notices"],
-  { revalidate: 300, tags: ["notices"] }
-);
-
-const getCachedDepartmentCount = unstable_cache(
-  async () => prisma.department.count(),
-  ["home-department-count"],
-  { revalidate: 300, tags: ["departments"] }
-);
-
-export default async function HomePage() {
-  const [departmentsRes, noticesRes, countRes] = await Promise.allSettled([
+async function HomeDynamicSections() {
+  const [departments, notices] = await Promise.all([
     getCachedDepartments(),
-    getCachedTopNotices(),
-    getCachedDepartmentCount(),
+    getCachedHomepageNotices(),
   ]);
-
-  const departments =
-    departmentsRes.status === "fulfilled" ? departmentsRes.value : [];
 
   const nooraniHifzDept =
     departments.find((d) => d.slug.includes("hifz")) ??
@@ -116,13 +80,7 @@ export default async function HomePage() {
   const kitabDawraDescription =
     kitabDawraDept?.descriptionBn?.trim() || FALLBACK_KITAB_DAWRA_DESC;
 
-  const notices =
-    noticesRes.status === "fulfilled" && noticesRes.value.length > 0
-      ? noticesRes.value
-      : FALLBACK_NOTICES;
-
-  const activeDepartmentCount =
-    countRes.status === "fulfilled" ? countRes.value : 0;
+  const activeDepartmentCount = departments.length;
   const departmentCountLabel =
     activeDepartmentCount >= 12
       ? `${toBanglaDigits(activeDepartmentCount)}+`
@@ -130,13 +88,23 @@ export default async function HomePage() {
 
   return (
     <>
-      <HeroSection />
       <StatsStrip departmentCountLabel={departmentCountLabel} />
       <ProgramsAndNotices
         nooraniHifzDescription={nooraniHifzDescription}
         kitabDawraDescription={kitabDawraDescription}
         notices={notices}
       />
+    </>
+  );
+}
+
+export default function HomePage() {
+  return (
+    <>
+      <HeroSection />
+      <Suspense fallback={<HomeDynamicSkeleton />}>
+        <HomeDynamicSections />
+      </Suspense>
     </>
   );
 }

@@ -1,12 +1,9 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
-import prisma from "@/lib/prisma";
+import { getCachedResultsMeta } from "@/lib/cache/public-queries";
 import { PageBanner } from "@/components/layout/PageBanner";
 import { lookupStudentResultsPortal } from "@/lib/results/lookup";
 import { ResultsPortalClient } from "@/components/results/ResultsPortalClient";
-import type {
-  DemoRollChip,
-  DepartmentOption,
-} from "@/components/results/GuardianSearchCard";
 
 export const dynamic = "force-dynamic";
 
@@ -29,38 +26,33 @@ export const metadata: Metadata = {
   },
 };
 
-const FALLBACK_DEPARTMENTS: DepartmentOption[] = [
-  { slug: "noorani-maktab", nameBn: "নূরানী ও মক্তব বিভাগ", nameEn: "Noorani & Maktab" },
-  { slug: "hifzul-quran", nameBn: "হিফজুল কুরআন বিভাগ", nameEn: "Hifzul Quran" },
-  {
-    slug: "kitab-jamat",
-    nameBn: "কিতাবখানা ও দাওরায়ে হাদিস",
-    nameEn: "Kitabkhana & Dawra-e-Hadith",
-  },
-  {
-    slug: "dawrah-ifta",
-    nameBn: "তাখাসসুস: ইফতা ও তাফসির",
-    nameEn: "Takhassus: Ifta & Tafsir",
-  },
-];
+interface ResultsSearchParams {
+  roll?: string;
+  dept?: string;
+  department?: string;
+  term?: string;
+}
 
-const DEFAULT_DEMO_ROLLS: DemoRollChip[] = [
-  { roll: "JM-HIFZ-101", labelBn: "হিফজ (লাইভ)", departmentSlug: "hifzul-quran" },
-  { roll: "JM-1448-H001", labelBn: "হিফজ লিল্লাহ", departmentSlug: "hifzul-quran" },
-  { roll: "JM-1448-K014", labelBn: "কিতাবখানা", departmentSlug: "kitab-jamat" },
-];
+function ResultsPortalSkeleton() {
+  return (
+    <div aria-busy="true" className="bg-[#F8F7F2] pb-14">
+      <div className="relative z-10 mx-auto -mt-8 sm:-mt-12 md:-mt-14 max-w-5xl px-4 sm:px-6">
+        <div className="h-44 animate-pulse rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-md" />
+      </div>
+      <div className="mx-auto max-w-6xl px-4 pt-8 sm:px-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="lg:col-span-6 h-80 animate-pulse rounded-2xl border border-[#E5E7EB] bg-white p-6" />
+        <div className="lg:col-span-6 h-80 animate-pulse rounded-2xl border border-[#E5E7EB] bg-white p-6" />
+      </div>
+    </div>
+  );
+}
 
-export default async function ResultsPage({
-  searchParams,
+async function ResultsStreamSection({
+  searchParamsPromise,
 }: {
-  searchParams: Promise<{
-    roll?: string;
-    dept?: string;
-    department?: string;
-    term?: string;
-  }>;
+  searchParamsPromise: Promise<ResultsSearchParams>;
 }) {
-  const sp = await searchParams;
+  const sp = await searchParamsPromise;
   const requestedRoll = typeof sp.roll === "string" ? sp.roll.trim() : "";
   const activeRoll = requestedRoll || "JM-HIFZ-101";
   const activeDepartment =
@@ -71,22 +63,8 @@ export default async function ResultsPage({
         : "";
   const activeTerm = typeof sp.term === "string" ? sp.term.trim() : "";
 
-  const [deptSettled, termSettled, lookupSettled] = await Promise.allSettled([
-    prisma.department.findMany({
-      orderBy: { displayOrder: "asc" },
-      select: {
-        slug: true,
-        nameBn: true,
-        nameEn: true,
-      },
-    }),
-    prisma.examResult.findMany({
-      distinct: ["examTerm"],
-      orderBy: { publishedAt: "desc" },
-      select: {
-        examTerm: true,
-      },
-    }),
+  const [metaSettled, lookupSettled] = await Promise.allSettled([
+    getCachedResultsMeta(),
     lookupStudentResultsPortal({
       roll: activeRoll,
       department: activeDepartment || undefined,
@@ -94,15 +72,14 @@ export default async function ResultsPage({
     }),
   ]);
 
-  const departments: DepartmentOption[] =
-    deptSettled.status === "fulfilled" && deptSettled.value.length > 0
-      ? deptSettled.value
-      : FALLBACK_DEPARTMENTS;
-
-  const terms: string[] =
-    termSettled.status === "fulfilled" && termSettled.value.length > 0
-      ? termSettled.value.map((r) => r.examTerm)
-      : ["১ম সাময়িক পরীক্ষা — ১৪৪৮ হিজরি", "বার্ষিক পরীক্ষা — ১৪৪৭ হিজরি"];
+  const meta =
+    metaSettled.status === "fulfilled"
+      ? metaSettled.value
+      : {
+          departments: [],
+          terms: ["১ম সাময়িক পরীক্ষা — ১৪৪৮ হিজরি"],
+          sampleRolls: [],
+        };
 
   let initialData = null;
   let initialError: string | null = null;
@@ -118,6 +95,25 @@ export default async function ResultsPage({
   }
 
   return (
+    <ResultsPortalClient
+      departments={meta.departments}
+      terms={meta.terms}
+      demoRolls={meta.sampleRolls}
+      initialRoll={activeRoll}
+      initialDepartment={activeDepartment}
+      initialTerm={activeTerm}
+      initialData={initialData}
+      initialError={initialError}
+    />
+  );
+}
+
+export default function ResultsPage({
+  searchParams,
+}: {
+  searchParams: Promise<ResultsSearchParams>;
+}) {
+  return (
     <div>
       <div className="print:hidden">
         <PageBanner
@@ -131,16 +127,9 @@ export default async function ResultsPage({
         />
       </div>
 
-      <ResultsPortalClient
-        departments={departments}
-        terms={terms}
-        demoRolls={DEFAULT_DEMO_ROLLS}
-        initialRoll={activeRoll}
-        initialDepartment={activeDepartment}
-        initialTerm={activeTerm}
-        initialData={initialData}
-        initialError={initialError}
-      />
+      <Suspense fallback={<ResultsPortalSkeleton />}>
+        <ResultsStreamSection searchParamsPromise={searchParams} />
+      </Suspense>
     </div>
   );
 }

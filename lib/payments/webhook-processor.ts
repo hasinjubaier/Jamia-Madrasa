@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { safeRevalidateTag } from "@/lib/cache/public-queries";
 import {
   verifyWebhookSignature,
   type WebhookPayload,
@@ -171,6 +172,10 @@ export async function processSignedWebhook(
 
     return { donation: verified, alreadyVerified: false };
   });
+
+  if (!updated.alreadyVerified) {
+    safeRevalidateTag("donation-summary");
+  }
 
   return {
     httpStatus: 200,

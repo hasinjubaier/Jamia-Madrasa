@@ -1,6 +1,7 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { CheckCircle2 } from "lucide-react";
-import prisma from "@/lib/prisma";
+import { getCachedDonationSummary } from "@/lib/cache/public-queries";
 import { PageBanner } from "@/components/layout/PageBanner";
 import { DonationWorkspace } from "@/components/donation/DonationWorkspace";
 
@@ -25,22 +26,32 @@ export const metadata: Metadata = {
   },
 };
 
-export default async function DonationPage() {
-  let verifiedCount = 0;
-  let totalVerifiedBdt = 0;
+function DonationSkeleton() {
+  return (
+    <div
+      aria-busy="true"
+      className="grid grid-cols-1 gap-8 lg:grid-cols-12 items-start"
+    >
+      <div className="lg:col-span-8 h-[560px] animate-pulse rounded-xl border border-[#E5E7EB] bg-white p-6" />
+      <div className="lg:col-span-4 space-y-5">
+        <div className="h-56 animate-pulse rounded-xl border border-[#E5E7EB] bg-white p-6" />
+        <div className="h-72 animate-pulse rounded-xl border border-[#E5E7EB] bg-white p-6" />
+      </div>
+    </div>
+  );
+}
 
-  try {
-    const agg = await prisma.donation.aggregate({
-      where: { status: "AUTO_VERIFIED" },
-      _count: { _all: true },
-      _sum: { amountBdt: true },
-    });
-    verifiedCount = agg._count._all ?? 0;
-    totalVerifiedBdt = agg._sum.amountBdt ?? 0;
-  } catch (err) {
-    console.error("Donation aggregate fallback:", err);
-  }
+async function DonationStreamSection() {
+  const summary = await getCachedDonationSummary();
+  return (
+    <DonationWorkspace
+      verifiedCount={summary.verifiedCount}
+      totalVerifiedBdt={summary.totalVerifiedBdt}
+    />
+  );
+}
 
+export default function DonationPage() {
   return (
     <div className="bg-[#F8F7F2]">
       <PageBanner
@@ -68,10 +79,9 @@ export default async function DonationPage() {
         aria-label="Donation and Zakat calculator workspace"
         className="mx-auto max-w-7xl px-4 py-10 sm:px-6 md:py-12 lg:px-8"
       >
-        <DonationWorkspace
-          verifiedCount={verifiedCount}
-          totalVerifiedBdt={totalVerifiedBdt}
-        />
+        <Suspense fallback={<DonationSkeleton />}>
+          <DonationStreamSection />
+        </Suspense>
       </section>
     </div>
   );

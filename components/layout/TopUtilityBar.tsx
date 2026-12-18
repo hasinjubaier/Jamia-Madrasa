@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Calendar, LogIn, Mail, Phone } from "lucide-react";
-import type { BilingualDateInfo } from "@/lib/hijri";
+import { getBilingualHijriDate, type BilingualDateInfo } from "@/lib/hijri";
 
 interface TopUtilityBarProps {
   dateInfo: BilingualDateInfo;
@@ -13,11 +13,19 @@ type LangOption = "bn" | "en" | "ar";
 
 export function TopUtilityBar({ dateInfo }: TopUtilityBarProps) {
   const [activeLang, setActiveLang] = useState<LangOption>("bn");
+  const [liveDateInfo, setLiveDateInfo] = useState<BilingualDateInfo>(dateInfo);
+
+  useEffect(() => {
+    const id = setTimeout(() => {
+      setLiveDateInfo(getBilingualHijriDate(new Date()));
+    }, 0);
+    return () => clearTimeout(id);
+  }, []);
 
   const dateText =
     activeLang === "ar"
-      ? `${dateInfo.hijriAr} • ${dateInfo.gregorianEn}`
-      : dateInfo.combinedUtilityLabel;
+      ? `${liveDateInfo.hijriAr} • ${liveDateInfo.gregorianEn}`
+      : liveDateInfo.combinedUtilityLabel;
 
   return (
     <div className="bg-[#0B4631] text-white border-b border-white/10 print:hidden">

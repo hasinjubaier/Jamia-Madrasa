@@ -27,6 +27,10 @@ export const NAV_ITEMS: NavItem[] = [
 export function MainNavbar() {
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [pendingTarget, setPendingTarget] = useState<{
+    href: string;
+    fromPath: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -37,9 +41,21 @@ export function MainNavbar() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [drawerOpen]);
 
+  const effectivePath =
+    pendingTarget && pendingTarget.fromPath === pathname
+      ? pendingTarget.href
+      : pathname;
+
   const isActive = (href: string) => {
-    if (href === "/") return pathname === "/";
-    return pathname === href || pathname.startsWith(`${href}/`);
+    if (href === "/") return effectivePath === "/";
+    return effectivePath === href || effectivePath.startsWith(`${href}/`);
+  };
+
+  const handleNavClick = (href: string) => {
+    if (href !== pathname) {
+      setPendingTarget({ href, fromPath: pathname });
+    }
+    setDrawerOpen(false);
   };
 
   return (
@@ -49,6 +65,8 @@ export function MainNavbar() {
           {/* Left: Brand Logo */}
           <Link
             href="/"
+            prefetch={true}
+            onClick={() => handleNavClick("/")}
             className="shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0B4631] rounded-lg"
             aria-label="Jamia Madrasa Home"
           >
@@ -66,6 +84,8 @@ export function MainNavbar() {
                 <Link
                   key={item.href}
                   href={item.href}
+                  prefetch={true}
+                  onClick={() => handleNavClick(item.href)}
                   aria-current={active ? "page" : undefined}
                   className={`relative py-2 font-ui text-[12.5px] xl:text-[13.5px] whitespace-nowrap transition-colors ${
                     active
@@ -77,7 +97,7 @@ export function MainNavbar() {
                   {active && (
                     <span
                       aria-hidden="true"
-                      className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-[#0B4631]"
+                      className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-[#0B4631] transition-all duration-150"
                     />
                   )}
                 </Link>
@@ -89,12 +109,16 @@ export function MainNavbar() {
           <div className="hidden lg:flex items-center gap-2.5 shrink-0">
             <Link
               href="/admission"
+              prefetch={true}
+              onClick={() => handleNavClick("/admission")}
               className="inline-flex items-center gap-1.5 rounded-full border border-[#0B4631]/40 bg-white px-3.5 xl:px-4 py-2 font-ui text-xs font-semibold text-[#0B4631] hover:bg-[#EAF4EF] hover:border-[#0B4631] transition-colors whitespace-nowrap"
             >
               <span>Apply for Admission</span>
             </Link>
             <Link
               href="/donation"
+              prefetch={true}
+              onClick={() => handleNavClick("/donation")}
               className="inline-flex items-center gap-1.5 rounded-full bg-[#C59B38] hover:bg-[#B0882C] px-3.5 xl:px-4 py-2 font-ui text-xs font-semibold text-white shadow-sm transition-colors whitespace-nowrap"
             >
               <span>Donate to Lillah Fund</span>
@@ -151,7 +175,8 @@ export function MainNavbar() {
                   <Link
                     key={item.href}
                     href={item.href}
-                    onClick={() => setDrawerOpen(false)}
+                    prefetch={true}
+                    onClick={() => handleNavClick(item.href)}
                     className={`flex items-center justify-between rounded-lg px-3.5 py-2.5 text-sm transition-colors ${
                       active
                         ? "bg-[#EAF4EF] font-semibold text-[#0B4631] border-l-4 border-[#0B4631]"

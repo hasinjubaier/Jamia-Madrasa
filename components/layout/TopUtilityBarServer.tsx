@@ -1,10 +1,8 @@
 import React from "react";
-import { connection } from "next/server";
 import { getBilingualHijriDate } from "@/lib/hijri";
 import { TopUtilityBar } from "@/components/layout/TopUtilityBar";
 
-export async function TopUtilityBarServer() {
-  await connection();
+export function TopUtilityBarServer() {
   const dateInfo = getBilingualHijriDate(new Date());
   return <TopUtilityBar dateInfo={dateInfo} />;
 }

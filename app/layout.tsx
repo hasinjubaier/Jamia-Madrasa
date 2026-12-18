@@ -1,5 +1,5 @@
-import type { Metadata } from "next";
 import { Suspense } from "react";
+import type { Metadata } from "next";
 import {
   Amiri,
   Hind_Siliguri,
@@ -12,6 +12,8 @@ import {
 } from "@/components/layout/TopUtilityBarServer";
 import { MainNavbar } from "@/components/layout/MainNavbar";
 import { GlobalFooter } from "@/components/layout/GlobalFooter";
+import { NavigationProgressBar } from "@/components/layout/NavigationProgressBar";
+import { PageTransitionWrapper } from "@/components/layout/PageTransitionWrapper";
 import "./globals.css";
 
 const hindSiliguri = Hind_Siliguri({
@@ -65,11 +67,16 @@ export default function RootLayout({
       className={`${hindSiliguri.variable} ${playfairDisplay.variable} ${inter.variable} ${amiri.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col bg-[#F8F7F2] text-[#1F2937] font-sans">
+        <Suspense fallback={null}>
+          <NavigationProgressBar />
+        </Suspense>
         <Suspense fallback={<TopUtilityBarFallback />}>
           <TopUtilityBarServer />
         </Suspense>
         <MainNavbar />
-        <main className="flex-1">{children}</main>
+        <main className="flex-1">
+          <PageTransitionWrapper>{children}</PageTransitionWrapper>
+        </main>
         <GlobalFooter />
       </body>
     </html>

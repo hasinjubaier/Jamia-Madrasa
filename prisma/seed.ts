@@ -839,70 +839,117 @@ async function main() {
   }
 
   // --------------------------------------------------------------------------
-  // 7. Notices & Digital Library
+  // 7. Notices & Digital Library (Idempotent Phase 7 Enrichment)
   // --------------------------------------------------------------------------
-  const existingNotices = await prisma.notice.count();
-  if (existingNotices === 0) {
-    await prisma.notice.createMany({
-      data: [
-        {
-          titleBn: "১৪৪৮ হিজরি নতুন শিক্ষাবর্ষে ভর্তি বিজ্ঞপ্তি ও নিয়মাবলী",
-          summaryBn:
-            "নূরানী, হিফজুল কুরআন ও কিতাব বিভাগের সকল জামাতে নতুন ছাত্র ভর্তি কার্যক্রম অনলাইনে এবং মাদ্রাসা অফিসে চলমান রয়েছে।",
-          category: "ভর্তি বিজ্ঞপ্তি",
-          hijriDateLabel: "২৫ জুমাদাল উখরা ১৪৪৮ হিজরি",
-          pdfUrl: "/notices/admission-1448.pdf",
-          isPinned: true,
-        },
-        {
-          titleBn: "প্রথম সাময়িক পরীক্ষার সময়সূচি ও আসন বিন্যাস",
-          summaryBn:
-            "কিতাব ও হিফজ বিভাগের প্রথম সাময়িক পরীক্ষার রুটিন ও হলরুম আসন বিন্যাস প্রকাশ করা হয়েছে।",
-          category: "পরীক্ষা",
-          hijriDateLabel: "২২ জুমাদাল উখরা ১৪৪৮ হিজরি",
-          pdfUrl: "/notices/first-term-routine-1448.pdf",
-          isPinned: true,
-        },
-        {
-          titleBn: "লিল্লাহ বোর্ডিং ও যাকাত তহবিল সহায়তা আবেদন",
-          summaryBn:
-            "এতিম ও অসচ্ছল আবাসিক শিক্ষার্থীদের লিল্লাহ বোর্ডিং ফ্রি খোরাকির জন্য অভিভাবকদের নির্ধারিত ফরমে আবেদন করার আহ্বান।",
-          category: "লিল্লাহ বোর্ডিং",
-          hijriDateLabel: "১৮ জুমাদাল উখরা ১৪৪৮ হিজরি",
-          pdfUrl: null,
-          isPinned: false,
-        },
-      ],
+  const seedNotices = [
+    {
+      titleBn: "১৪৪৮ হিজরি শিক্ষাবর্ষের ১ম সাময়িক পরীক্ষার সময়সূচি ও নিয়মাবলি প্রকাশ",
+      summaryBn:
+        "জামিয়া মাদ্রাসার নূরানী, হিফজ ও কিতাবখানা বিভাগের ১ম সাময়িক পরীক্ষা আগামী ০২ রজব ১৪৪৮ হিজরি থেকে শুরু হবে। বিস্তারিত রুটিন ও হল নির্দেশনা দেখুন।",
+      category: "ভর্তি ও পরীক্ষা",
+      hijriDateLabel: "২৫ জুমাদাল উখরা ১৪৪৮ হিজরি • ১৮ ডিসেম্বর ২০২৬",
+      pdfUrl: "/notices/first-term-exam-1448.pdf",
+      isPinned: true,
+      publishedAt: new Date("2026-12-18T10:00:00.000Z"),
+    },
+    {
+      titleBn: "বার্ষিক ওয়াজ মাহফিল ও দস্তারবন্দী সম্মেলন — বিশেষ বিজ্ঞপ্তি",
+      summaryBn:
+        "আসন্ন ২৩-২৪ জুমাদাল উখরা জামিয়া মাদ্রাসা প্রাঙ্গণে অনুষ্ঠিতব্য বার্ষিক দ্বীনি মাহফিল ও উলামা সম্মেলন সংক্রান্ত নিয়মাবলি ও স্বেচ্ছাসেবক দায়িত্ব বণ্টন।",
+      category: "বার্ষিক মাহফিল",
+      hijriDateLabel: "২০ জুমাদাল উখরা ১৪৪৮ হিজরি • ১৩ ডিসেম্বর ২০২৬",
+      pdfUrl: "/notices/annual-mahfil-1448.pdf",
+      isPinned: false,
+      publishedAt: new Date("2026-12-13T10:00:00.000Z"),
+    },
+    {
+      titleBn: "রমজানুল মোবারক ও শীতকালীন অবকাশ সংক্রান্ত মাদ্রাসা ছুটির নোটিশ",
+      summaryBn:
+        "আসন্ন অবকাশকালীন ছুটি ও মাদ্রাসার আবাসিক বোর্ডিং ছাত্রাবাসের ছুটি সংক্রান্ত নোটিশ। বিস্তারিত তথ্য ও বোর্ডিং খোলার তারিখ নোটিশে উল্লেখ করা হলো।",
+      category: "রমজান ও ছুটি",
+      hijriDateLabel: "১৫ জুমাদাল উখরা ১৪৪৮ হিজরি • ০৮ ডিসেম্বর ২০২৬",
+      pdfUrl: "/notices/holiday-schedule-1448.pdf",
+      isPinned: false,
+      publishedAt: new Date("2026-12-08T10:00:00.000Z"),
+    },
+    {
+      titleBn: "লিল্লাহ বোর্ডিং ও যাকাত তহবিল সহায়তা আবেদন — সাধারণ বিজ্ঞপ্তি",
+      summaryBn:
+        "এতিম ও অসচ্ছল আবাসিক শিক্ষার্থীদের লিল্লাহ বোর্ডিং ফ্রি খোরাকির জন্য অভিভাবকদের নির্ধারিত ফরমে আবেদন করার সাধারণ বিজ্ঞপ্তি।",
+      category: "সাধারণ বিজ্ঞপ্তি",
+      hijriDateLabel: "০৮ জুমাদাল উখরা ১৪৪৮ হিজরি • ০১ ডিসেম্বর ২০২৬",
+      pdfUrl: null,
+      isPinned: false,
+      publishedAt: new Date("2026-12-01T10:00:00.000Z"),
+    },
+  ];
+
+  for (const notice of seedNotices) {
+    const existing = await prisma.notice.findFirst({
+      where: { titleBn: notice.titleBn },
+      select: { id: true },
     });
+    if (existing) {
+      await prisma.notice.update({
+        where: { id: existing.id },
+        data: notice,
+      });
+    } else {
+      await prisma.notice.create({ data: notice });
+    }
   }
 
-  const existingLibCount = await prisma.digitalLibraryItem.count();
-  if (existingLibCount === 0) {
-    await prisma.digitalLibraryItem.createMany({
-      data: [
-        {
-          type: LibraryItemType.KITAB_PDF,
-          titleBn: "নূরানী তাজবীদ শিক্ষা ও মাখরাজ গাইড",
-          authorOrSpeaker: "দারুল ক্বিরাত ও তাজবীদ বিভাগ",
-          resourceUrl: "/library/noorani-tajweed-guide.pdf",
-          metaLabel: "PDF • ৪৮ পৃষ্ঠা",
-        },
-        {
-          type: LibraryItemType.KITAB_PDF,
-          titleBn: "তা'লীমুল ইসলাম (১ম থেকে ৪র্থ খণ্ড সমন্বিত)",
-          authorOrSpeaker: "মুফতি কিফায়াতুল্লাহ রহ.",
-          resourceUrl: "/library/talimul-islam.pdf",
-          metaLabel: "PDF • ১৬০ পৃষ্ঠা",
-        },
-        {
-          type: LibraryItemType.YOUTUBE_BAYAN,
-          titleBn: "ইলমে দ্বীন ও তাযকিয়ায়ে নফসের গুরুত্ব",
-          authorOrSpeaker: "আল্লামা মাওলানা মুহাম্মদ আব্দুর রহমান",
-          resourceUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-          metaLabel: "বয়ান • ৪২ মিনিট",
-        },
-      ],
+  const seedLibraryItems = [
+    {
+      type: LibraryItemType.KITAB_PDF,
+      titleBn: "সহীহ বুখারী — ১ম খণ্ড (আরবি-বাংলা)",
+      authorOrSpeaker: "ইমাম বুখারী (রহ.)",
+      resourceUrl: "/library/sahih-bukhari-vol1.pdf",
+      metaLabel: "PDF • 4.2 MB",
+    },
+    {
+      type: LibraryItemType.KITAB_PDF,
+      titleBn: "ফতওয়ায়ে শামী (রদ্দুল মুহতার) — ১ম খণ্ড",
+      authorOrSpeaker: "ইবনে আবেদীন শামী (রহ.)",
+      resourceUrl: "/library/fatawa-shami-vol1.pdf",
+      metaLabel: "PDF • 8.5 MB",
+    },
+    {
+      type: LibraryItemType.KITAB_PDF,
+      titleBn: "তাযকীরুল আখলাক ও আদব (তালীমুল ইসলাম)",
+      authorOrSpeaker: "মুফতি মাওলানা মাহফুজুল হাসান",
+      resourceUrl: "/library/tazkirul-akhlaq.pdf",
+      metaLabel: "PDF • 3.1 MB",
+    },
+    {
+      type: LibraryItemType.YOUTUBE_BAYAN,
+      titleBn: "বার্ষিক ইসলামি মাহফিল ২০২৬ — সঠিক আকীদা ও আমল",
+      authorOrSpeaker: "মুফতি মাওলানা মাহমুদুল হাসান (দা.বা.)",
+      resourceUrl: "https://www.youtube.com/watch?v=9bZkp7q19f0",
+      metaLabel: "42:15",
+    },
+    {
+      type: LibraryItemType.YOUTUBE_BAYAN,
+      titleBn: "রমজানুল মোবারকের প্রস্তুতি ও ফযীলত",
+      authorOrSpeaker: "মাওলানা আব্দুল হক (দা.বা.)",
+      resourceUrl: "https://youtu.be/kJQP7kiw5Fk",
+      metaLabel: "35:20",
+    },
+  ];
+
+  for (const item of seedLibraryItems) {
+    const existing = await prisma.digitalLibraryItem.findFirst({
+      where: { titleBn: item.titleBn },
+      select: { id: true },
     });
+    if (existing) {
+      await prisma.digitalLibraryItem.update({
+        where: { id: existing.id },
+        data: item,
+      });
+    } else {
+      await prisma.digitalLibraryItem.create({ data: item });
+    }
   }
 
   // --------------------------------------------------------------------------

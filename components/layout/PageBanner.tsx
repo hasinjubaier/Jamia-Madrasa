@@ -25,6 +25,7 @@ interface PageBannerProps {
   actions?: React.ReactNode;
   stats?: BannerStat[];
   compact?: boolean;
+  overlapBottom?: boolean;
 }
 
 export function PageBanner({
@@ -36,10 +37,19 @@ export function PageBanner({
   actions,
   stats,
   compact = false,
+  overlapBottom = false,
 }: PageBannerProps) {
+  const paddingClass = overlapBottom
+    ? "pt-10 pb-20 sm:pt-14 md:pb-24"
+    : compact
+      ? "py-10 sm:py-12"
+      : "py-12 sm:py-16 lg:py-20";
+
   return (
     <section
-      className="relative overflow-hidden bg-gradient-to-br from-[#073323] via-[#0B4631] to-[#073323] text-white"
+      className={`relative overflow-hidden bg-gradient-to-br from-[#073323] via-[#0B4631] to-[#073323] text-white ${
+        overlapBottom ? "border-b-2 border-[#C59B38]/80" : ""
+      }`}
       aria-labelledby="page-banner-heading"
     >
       {/* Subtle 8-point Islamic geometric line pattern overlay */}
@@ -57,9 +67,7 @@ export function PageBanner({
 
       {/* Centered Banner Content */}
       <div
-        className={`relative z-10 mx-auto max-w-5xl px-4 sm:px-6 lg:px-8 text-center ${
-          compact ? "py-10 sm:py-12" : "py-12 sm:py-16 lg:py-20"
-        }`}
+        className={`relative z-10 mx-auto max-w-5xl px-4 sm:px-6 lg:px-8 text-center ${paddingClass}`}
       >
         {badgeLabel && (
           <div className="mb-3 inline-flex items-center rounded-full border border-[#C59B38]/55 bg-[#073323]/65 px-4 py-1 text-xs font-medium text-[#FDF8E8] shadow-xs">

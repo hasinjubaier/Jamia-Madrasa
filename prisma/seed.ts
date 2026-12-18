@@ -7,13 +7,11 @@ import {
   GatepassStatus,
   LibraryItemType,
   PaymentChannel,
-  PrismaClient,
   ResidentialType,
   Role,
 } from "@prisma/client";
 import { createHash, scryptSync } from "node:crypto";
-
-const prisma = new PrismaClient();
+import prisma from "../lib/prisma";
 
 function hashPassword(plain: string, salt: string): string {
   const derived = scryptSync(plain, salt, 32).toString("hex");
@@ -247,6 +245,33 @@ async function main() {
     },
   });
 
+  const studentRaihan = await prisma.student.upsert({
+    where: { rollNumber: "JM-HIFZ-101" },
+    update: {
+      nameBn: "মুহাম্মাদ রাইহান আহমদ",
+      nameEn: "Muhammad Raihan Ahmad",
+      departmentId: deptBySlug["hifzul-quran"],
+      section: "শাখা-ক (হালকায়ে হিফজ)",
+      residentialType: ResidentialType.ABASHIK_BOARDING,
+      isLillahOrphan: false,
+      monthlyKhoraki: 3000,
+      guardianId: guardian1Id,
+      isActive: true,
+    },
+    create: {
+      rollNumber: "JM-HIFZ-101",
+      nameBn: "মুহাম্মাদ রাইহান আহমদ",
+      nameEn: "Muhammad Raihan Ahmad",
+      departmentId: deptBySlug["hifzul-quran"],
+      section: "শাখা-ক (হালকায়ে হিফজ)",
+      residentialType: ResidentialType.ABASHIK_BOARDING,
+      isLillahOrphan: false,
+      monthlyKhoraki: 3000,
+      guardianId: guardian1Id,
+      isActive: true,
+    },
+  });
+
   await prisma.admissionApplication.upsert({
     where: { rollNumber: "ADM-1448-0101" },
     update: {},
@@ -320,7 +345,7 @@ async function main() {
     create: {
       studentId: student3.id,
       hijriYear: "১৪৪৭-১৪৪৮ হিজরি",
-      examTerm: "প্রথম সাময়িক পরীক্ষা",
+      examTerm: "১ম সাময়িক পরীক্ষা — ১৪৪৮ হিজরি",
       subjectScores: [
         { subject: "হেদায়াতুন্নাহু", obtained: 94, max: 100 },
         { subject: "নূরুল ঈযাহ (ফিকহ)", obtained: 91, max: 100 },
@@ -334,6 +359,183 @@ async function main() {
       verificationHash: sha256("JM-1448-K014|1447|FIRST_TERM"),
     },
   });
+
+  // Enrich JM-HIFZ-101 idempotently (Hifz logs, ExamResult, Khoraki, Gatepass, SMS)
+  const raihanHifzCount = await prisma.hifzSabaqLog.count({
+    where: { studentId: studentRaihan.id },
+  });
+  if (raihanHifzCount === 0) {
+    await prisma.hifzSabaqLog.createMany({
+      data: [
+        {
+          studentId: studentRaihan.id,
+          ustadId,
+          logDate: new Date("2026-12-14T08:30:00.000Z"),
+          sabaqPara: 17,
+          sabaqPage: "পৃষ্ঠা ৮",
+          satSabaqGrade: "মুমতাজ (A+)",
+          amukhtaAmount: "১ পারা",
+          attendance: AttendanceStatus.PRESENT,
+          ustadRemark: "সবক ও সাত-সবক উভয়ই সুন্দর ছিল।",
+          smsSent: true,
+        },
+        {
+          studentId: studentRaihan.id,
+          ustadId,
+          logDate: new Date("2026-12-15T08:30:00.000Z"),
+          sabaqPara: 17,
+          sabaqPage: "পৃষ্ঠা ৯",
+          satSabaqGrade: "মুমতাজ (A+)",
+          amukhtaAmount: "১ পারা",
+          attendance: AttendanceStatus.PRESENT,
+          ustadRemark: "মাখরাজ ও গুন্নাহ যথাযথ হয়েছে।",
+          smsSent: true,
+        },
+        {
+          studentId: studentRaihan.id,
+          ustadId,
+          logDate: new Date("2026-12-16T08:30:00.000Z"),
+          sabaqPara: 17,
+          sabaqPage: "পৃষ্ঠা ১০",
+          satSabaqGrade: "জায়্যিদ জিদ্দান (A)",
+          amukhtaAmount: "১.৫ পারা",
+          attendance: AttendanceStatus.PRESENT,
+          ustadRemark: "সাত-সবকে আরও মনোযোগ প্রয়োজন।",
+          smsSent: true,
+        },
+        {
+          studentId: studentRaihan.id,
+          ustadId,
+          logDate: new Date("2026-12-17T08:30:00.000Z"),
+          sabaqPara: 17,
+          sabaqPage: "পৃষ্ঠা ১১",
+          satSabaqGrade: "মুমতাজ (A+)",
+          amukhtaAmount: "১.৫ পারা",
+          attendance: AttendanceStatus.PRESENT,
+          ustadRemark: "আমুখতা সাবলীল হয়েছে।",
+          smsSent: true,
+        },
+        {
+          studentId: studentRaihan.id,
+          ustadId,
+          logDate: new Date("2026-12-18T08:30:00.000Z"),
+          sabaqPara: 17,
+          sabaqPage: "পৃষ্ঠা ১২",
+          satSabaqGrade: "মুমতাজ (A+)",
+          amukhtaAmount: "১.৫ পারা",
+          attendance: AttendanceStatus.PRESENT,
+          ustadRemark:
+            "ছাত্রের মনোযোগ অত্যন্ত প্রশংসনীয়। নিয়মিত আমুখতা ও সবক চমৎকার শুনিয়েছেন। আল্লাহ তাআলা দ্বীনের জন্য কবুল করুন। আমীন।",
+          smsSent: true,
+        },
+      ],
+    });
+  }
+
+  await prisma.examResult.upsert({
+    where: { verificationHash: sha256("JM-HIFZ-101|1448|FIRST_TERM") },
+    update: {},
+    create: {
+      studentId: studentRaihan.id,
+      hijriYear: "১৪৪৮ হিজরি",
+      examTerm: "১ম সাময়িক পরীক্ষা — ১৪৪৮ হিজরি",
+      subjectScores: [
+        { subject: "কুরআন তিলাওয়াত ও তাজবীদ", obtained: 98, max: 100 },
+        { subject: "হিফজ পরীক্ষা (মৌখিক)", obtained: 99, max: 100 },
+        { subject: "আদব ও মাসায়েল", obtained: 92, max: 100 },
+        { subject: "আকাইদ ও ফিকহ", obtained: 94, max: 100 },
+        { subject: "বাংলা ও গণিত", obtained: 93, max: 100 },
+      ],
+      totalMarks: 476,
+      maxMarks: 500,
+      meritPosition: 1,
+      verificationHash: sha256("JM-HIFZ-101|1448|FIRST_TERM"),
+    },
+  });
+
+  await prisma.examResult.upsert({
+    where: { verificationHash: sha256("JM-1448-H001|1448|FIRST_TERM") },
+    update: {},
+    create: {
+      studentId: student1.id,
+      hijriYear: "১৪৪৮ হিজরি",
+      examTerm: "১ম সাময়িক পরীক্ষা — ১৪৪৮ হিজরি",
+      subjectScores: [
+        { subject: "কুরআন তিলাওয়াত ও তাজবীদ", obtained: 95, max: 100 },
+        { subject: "হিফজ পরীক্ষা (মৌখিক)", obtained: 94, max: 100 },
+        { subject: "আদব ও মাসায়েল", obtained: 89, max: 100 },
+        { subject: "আকাইদ ও ফিকহ", obtained: 86, max: 100 },
+        { subject: "বাংলা ও গণিত", obtained: 84, max: 100 },
+      ],
+      totalMarks: 448,
+      maxMarks: 500,
+      meritPosition: 3,
+      verificationHash: sha256("JM-1448-H001|1448|FIRST_TERM"),
+    },
+  });
+
+  await prisma.khorakiPayment.upsert({
+    where: { receiptNo: "JM-KHR-1448-0101" },
+    update: {},
+    create: {
+      receiptNo: "JM-KHR-1448-0101",
+      studentId: studentRaihan.id,
+      billingMonth: "জুমাদাল উখরা ১৪৪৮ / ডিসেম্বর ২০২৬",
+      amountBdt: 3000,
+      channel: PaymentChannel.BKASH,
+      gatewayTrxId: "BKXKHR1448101",
+      status: DonationStatus.AUTO_VERIFIED,
+    },
+  });
+
+  const raihanGatepassCount = await prisma.gatepassRequest.count({
+    where: { studentId: studentRaihan.id },
+  });
+  if (raihanGatepassCount === 0) {
+    await prisma.gatepassRequest.create({
+      data: {
+        studentId: studentRaihan.id,
+        requestedByName: "জনাব রফিকুল ইসলাম",
+        reason: "পারিবারিক জরুরি সাক্ষাৎ ও স্বাস্থ্য পরীক্ষা",
+        leaveDays: 3,
+        makerUstadName: "হাফেজ কারী মোস্তফা কামাল",
+        status: GatepassStatus.APPROVED,
+        approvedById: nazimId,
+        guardianSmsSent: true,
+      },
+    });
+  }
+
+  const raihanSmsCount = await prisma.smsLog.count({
+    where: { phone: "+8801811223344", category: "GATEPASS_APPROVED" },
+  });
+  if (raihanSmsCount === 0) {
+    await prisma.smsLog.createMany({
+      data: [
+        {
+          phone: "+8801811223344",
+          category: "KHORAKI_PAYMENT",
+          message:
+            "মাসিক খোরাকি পরিশোধ — ১৫ ডিসে ২০২৬ (৳ ৩,০০০/- প্রাপ্ত)। রসিদ: JM-KHR-1448-0101। - জামিয়া মাদ্রাসা",
+          status: "DELIVERED",
+        },
+        {
+          phone: "+8801811223344",
+          category: "HIFZ_DAILY_REPORT",
+          message:
+            "দৈনিক সবক আপডেট — ১৭ ডিসে ২০২৬: পারা ১৭, পৃষ্ঠা ১২ (গ্রেড: মুমতাজ A+)। - জামিয়া মাদ্রাসা",
+          status: "DELIVERED",
+        },
+        {
+          phone: "+8801811223344",
+          category: "GATEPASS_APPROVED",
+          message:
+            "গেটপাস অনুমোদন — ১৮ ডিসে ২০২৬: ৩ দিনের ছুটি নাযেমে তালীমাত কর্তৃক মঞ্জুর হয়েছে। - জামিয়া মাদ্রাসা",
+          status: "DELIVERED",
+        },
+      ],
+    });
+  }
 
   const existingGatepass = await prisma.gatepassRequest.count();
   if (existingGatepass === 0) {

@@ -97,23 +97,58 @@ export function isRoleAllowedForTab(role: string | null | undefined, tab: LoginT
   return meta.tab === tab;
 }
 
+export const MUFTI_WORKBENCH_ROLES: readonly SchemaRole[] = [
+  "MUFTI_SANI",
+  "CHIEF_MUFTI",
+] as const;
+
+export const FINANCE_ADMIN_ROLES: readonly SchemaRole[] = [
+  "MUHTAMIM",
+  "NAZIM_E_TALIMAT",
+  "ACCOUNTANT",
+] as const;
+
+export const SECURITY_AUDIT_ROLES: readonly SchemaRole[] = [
+  "MUHTAMIM",
+  "NAZIM_E_TALIMAT",
+  "CHIEF_MUFTI",
+] as const;
+
 /**
- * Enforces strict 1-to-1 portal isolation: each Role may access ONLY its
- * assigned `/portal/{guardian|ustad|mufti|admin}` prefix.
+ * Enforces strict portal isolation: base `/portal/*` prefixes map 1-to-1 to their
+ * role group, while specialized sub-routes enforce granular Finance & Security oversight.
  */
 export function isRoleAuthorizedForPath(
   role: string | null | undefined,
   pathname: string
 ): boolean {
-  const allowedPrefix = getPortalPathForRole(role);
-  if (!allowedPrefix) return false;
+  const meta = getRolePolicyMeta(role);
+  if (!meta) return false;
 
-  if (pathname === "/portal" || pathname === "/portal/") {
+  const normalizedPath = pathname.split("?")[0] || "/";
+
+  if (normalizedPath === "/portal" || normalizedPath === "/portal/") {
     return true;
   }
 
+  if (
+    normalizedPath === "/portal/admin/accounts" ||
+    normalizedPath.startsWith("/portal/admin/accounts/")
+  ) {
+    return (FINANCE_ADMIN_ROLES as readonly string[]).includes(meta.role);
+  }
+
+  if (
+    normalizedPath === "/portal/admin/security" ||
+    normalizedPath.startsWith("/portal/admin/security/")
+  ) {
+    return (SECURITY_AUDIT_ROLES as readonly string[]).includes(meta.role);
+  }
+
+  const allowedPrefix = meta.portalPath;
   return (
-    pathname === allowedPrefix || pathname.startsWith(`${allowedPrefix}/`)
+    normalizedPath === allowedPrefix ||
+    normalizedPath.startsWith(`${allowedPrefix}/`)
   );
 }
 

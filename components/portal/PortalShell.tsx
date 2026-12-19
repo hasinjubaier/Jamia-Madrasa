@@ -144,39 +144,59 @@ function getSidebarNavForRole(role: string): SidebarNavItem[] {
   }
 
   if (role === "CHIEF_MUFTI" || role === "MUFTI_SANI") {
-    return [
+    const items: SidebarNavItem[] = [
       {
         key: "overview",
-        labelBn: "দারুল ইফতা ড্যাশবোর্ড",
-        labelEn: "Mufti Dashboard",
+        labelBn: "দারুল ইফতা ও ফতোয়া অনুমোদন",
+        labelEn: "Darul Ifta Workbench",
         href: "/portal/mufti",
-        iconName: "dashboard",
-      },
-      {
-        key: "fatwa",
-        labelBn: "ভেরিফায়েড ফতোয়া আর্কাইভ",
-        labelEn: "Darul Ifta Archive",
-        href: "/darul-ifta",
         iconName: "fatwa",
       },
       {
-        key: "notices",
-        labelBn: "নোটিশ ও কুতুবখানা",
-        labelEn: "Digital Library",
-        href: "/notices",
+        key: "archive",
+        labelBn: "পাবলিক ফতোয়া আর্কাইভ",
+        labelEn: "Public Fatwa Archive",
+        href: "/darul-ifta",
         iconName: "hifz",
       },
     ];
+
+    if (role === "CHIEF_MUFTI") {
+      items.push({
+        key: "security",
+        labelBn: "নিরাপত্তা ও অডিট Logs",
+        labelEn: "Security & Audit",
+        href: "/portal/admin/security",
+        iconName: "audit",
+      });
+    }
+
+    items.push({
+      key: "notices",
+      labelBn: "নোটিশ ও কুতুবখানা",
+      labelEn: "Notices & Library",
+      href: "/notices",
+      iconName: "sms",
+    });
+
+    return items;
   }
 
   // MUHTAMIM, NAZIM_E_TALIMAT, ACCOUNTANT
-  return [
+  const adminItems: SidebarNavItem[] = [
     {
       key: "overview",
-      labelBn: "প্রশাসনিক ড্যাশবোর্ড",
-      labelEn: "Dashboard",
+      labelBn: "ড্যাশবোর্ড / Overview",
+      labelEn: "Admin Dashboard",
       href: "/portal/admin",
       iconName: "dashboard",
+    },
+    {
+      key: "khoraki",
+      labelBn: "খোরাকি ও লিল্লাহ Accounts",
+      labelEn: "Shariah Financial Ledger",
+      href: "/portal/admin/accounts",
+      iconName: "khoraki",
     },
     {
       key: "students",
@@ -192,28 +212,27 @@ function getSidebarNavForRole(role: string): SidebarNavItem[] {
       href: "/results",
       iconName: "hifz",
     },
-    {
-      key: "khoraki",
-      labelBn: "লিল্লাহ ও যাকাত ফান্ড",
-      labelEn: "Shariah Accounts",
-      href: "/donation",
-      iconName: "khoraki",
-    },
-    {
-      key: "fatwa",
-      labelBn: "দারুল ইফতা আর্কাইভ",
-      labelEn: "Darul Ifta",
-      href: "/darul-ifta",
-      iconName: "fatwa",
-    },
-    {
-      key: "audit",
-      labelBn: "নিরাপত্তা ও অডিট লগ",
-      labelEn: "Immutable Audit Log",
-      href: "/portal/admin#audit-log",
-      iconName: "audit",
-    },
   ];
+
+  if (role === "MUHTAMIM" || role === "NAZIM_E_TALIMAT") {
+    adminItems.push({
+      key: "audit",
+      labelBn: "নিরাপত্তা ও অডিট Logs",
+      labelEn: "Security & Audit Trail",
+      href: "/portal/admin/security",
+      iconName: "audit",
+    });
+  }
+
+  adminItems.push({
+    key: "fatwa",
+    labelBn: "দারুল ইফতা আর্কাইভ",
+    labelEn: "Darul Ifta",
+    href: "/darul-ifta",
+    iconName: "fatwa",
+  });
+
+  return adminItems;
 }
 
 interface PortalShellProps {
@@ -281,10 +300,10 @@ export function PortalShell({
             className="space-y-1.5 px-3 py-5"
           >
             {navItems.map((item) => {
-              const isBaseMatch = pathname === item.href;
+              const baseHref = item.href.split("#")[0];
               const isSelected =
-                activeKey === item.key ||
-                (activeKey === "overview" && isBaseMatch && item.key === "overview");
+                pathname === baseHref ||
+                (item.href.includes("#") && activeKey === item.key);
               return (
                 <Link
                   key={item.key}

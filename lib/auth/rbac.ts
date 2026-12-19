@@ -4,7 +4,6 @@ import {
   getPortalPathForRole,
   getRolePolicyMeta,
   isRoleAuthorizedForPath,
-  type PortalPathPrefix,
 } from "@/lib/auth/rbac-rules";
 import {
   SESSION_COOKIE_NAME,
@@ -47,7 +46,7 @@ export async function getServerSession(): Promise<SessionUserDto | null> {
  * to their own authorized portal dashboard.
  */
 export async function requirePortalRole(
-  portalPrefix: PortalPathPrefix
+  portalPrefix: string
 ): Promise<SessionUserDto> {
   const session = await getServerSession();
   if (!session) {

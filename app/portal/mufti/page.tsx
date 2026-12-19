@@ -1,109 +1,113 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { CheckCircle2, Clock, FileCheck, Inbox } from "lucide-react";
 import prisma from "@/lib/prisma";
+import { getBilingualHijriDate } from "@/lib/hijri";
 import { requirePortalRole } from "@/lib/auth/rbac";
+import { serializeWorkbenchFatwa } from "@/lib/portal/mufti-serializer";
 import { PortalShell } from "@/components/portal/PortalShell";
-import { toBanglaDigits } from "@/lib/hijri";
+import { MuftiWorkbenchClient } from "@/components/portal/mufti/MuftiWorkbenchClient";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: {
-    absolute: "দারুল ইফতা ওয়ার্কবেঞ্চ | Mufti Portal — জামিয়া মাদ্রাসা",
+    absolute: "দারুল ইফতা মেকার-চেকার ওয়ার্কবেঞ্চ | Darul Ifta Workbench — জামিয়া মাদ্রাসা",
   },
   robots: { index: false, follow: false },
 };
 
+async function loadMuftiWorkbenchData() {
+  const [fatwasRes] = await Promise.allSettled([
+    prisma.fatwa.findMany({
+      orderBy: [{ createdAt: "desc" }],
+      take: 60,
+      select: {
+        id: true,
+        fatwaNumber: true,
+        trackingCode: true,
+        category: true,
+        askerName: true,
+        askerPhone: true,
+        questionTitleBn: true,
+        questionBodyBn: true,
+        answerBodyBn: true,
+        arabicHawalaRtl: true,
+        status: true,
+        makerId: true,
+        checkerId: true,
+        hijriDateLabel: true,
+        publishedAt: true,
+        createdAt: true,
+        maker: { select: { name: true } },
+        checker: { select: { name: true } },
+      },
+    }),
+  ]);
+
+  const rawFatwas = fatwasRes.status === "fulfilled" ? fatwasRes.value : [];
+  const revisionTargetIds = rawFatwas
+    .filter((f) => f.status === "REVISION_REQUESTED")
+    .map((f) => f.id);
+
+  const revisionLogs =
+    revisionTargetIds.length > 0
+      ? await prisma.auditLog
+          .findMany({
+            where: {
+              targetType: "Fatwa",
+              targetId: { in: revisionTargetIds },
+              action: "FATWA_REVISION_REQUESTED",
+            },
+            orderBy: { createdAt: "desc" },
+            select: { targetId: true, metadata: true },
+          })
+          .catch(() => [])
+      : [];
+
+  const revisionNoteMap = new Map<string, string>();
+  for (const log of revisionLogs) {
+    if (revisionNoteMap.has(log.targetId)) continue;
+    const meta = log.metadata as Record<string, unknown> | null;
+    if (meta && typeof meta.revisionNote === "string") {
+      revisionNoteMap.set(log.targetId, meta.revisionNote);
+    }
+  }
+
+  return rawFatwas.map((row) =>
+    serializeWorkbenchFatwa({
+      ...row,
+      revisionNote: revisionNoteMap.get(row.id) ?? null,
+    })
+  );
+}
+
 export default async function MuftiPortalPage() {
   const user = await requirePortalRole("/portal/mufti");
+  const dateInfo = getBilingualHijriDate();
+  const fatwas = await loadMuftiWorkbenchData();
 
-  const counts = await prisma.fatwa
-    .groupBy({
-      by: ["status"],
-      _count: { _all: true },
-    })
-    .catch(() => []);
+  const awaitingSealCount = fatwas.filter(
+    (f) => f.status === "DRAFTED_BY_MUFTI_SANI"
+  ).length;
 
-  const countByStatus = new Map(
-    counts.map((c) => [c.status, c._count._all ?? 0])
-  );
-
-  const cards = [
-    {
-      labelBn: "নতুন প্রশ্ন (Incoming)",
-      count: countByStatus.get("INCOMING_QUESTION") ?? 0,
-      icon: Inbox,
-      tone: "bg-[#FDF8E8] text-[#8A691B]",
-    },
-    {
-      labelBn: "মুফতি সানী খসড়া (Drafted)",
-      count: countByStatus.get("DRAFTED_BY_MUFTI_SANI") ?? 0,
-      icon: Clock,
-      tone: "bg-[#EAF4EF] text-[#0B4631]",
-    },
-    {
-      labelBn: "সংশোধনের পর্যায়ে (Revision)",
-      count: countByStatus.get("REVISION_REQUESTED") ?? 0,
-      icon: FileCheck,
-      tone: "bg-[#FDF8E8] text-[#8A691B]",
-    },
-    {
-      labelBn: "প্রকাশিত ও সিলমোহরকৃত (Published)",
-      count: countByStatus.get("PUBLISHED_WITH_SEAL") ?? 0,
-      icon: CheckCircle2,
-      tone: "bg-[#EAF4EF] text-[#0B4631]",
-    },
-  ];
+  const greetingTitle =
+    user.role === "CHIEF_MUFTI"
+      ? "আসসালামু আলাইকুম, প্রধান মুফতি সাহেব • Chief Mufti"
+      : "আসসালামু আলাইকুম, মুফতিয়ে সানী সাহেব • Mufti-e-Sani";
 
   return (
     <PortalShell
       user={user}
-      titleEn="Darul Ifta Maker-Checker Workbench"
-      subtitleBn="মুফতি পোর্টাল — ইফতা গবেষণা, খসড়া ও প্রধান মুফতির অনুমোদন ওয়ার্কবেঞ্চ"
+      titleEn={greetingTitle}
+      subtitleBn="দারুল ইফতা মেকার-চেকার ওয়ার্কবেঞ্চ • Darul Ifta Approval Workbench"
+      dateLabel={`${dateInfo.hijriBn} • ${dateInfo.gregorianBn}`}
+      notificationCount={awaitingSealCount}
     >
-      <div className="space-y-6">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {cards.map((card) => {
-            const Icon = card.icon;
-            return (
-              <div
-                key={card.labelBn}
-                className="rounded-xl border border-[#E5E7EB] bg-white p-5 shadow-sm"
-              >
-                <span
-                  className={`inline-flex h-9 w-9 items-center justify-center rounded-lg ${card.tone}`}
-                >
-                  <Icon className="h-5 w-5" aria-hidden="true" />
-                </span>
-                <p className="mt-3 text-xs font-semibold text-[#4B5563]">
-                  {card.labelBn}
-                </p>
-                <p className="mt-1 text-2xl font-bold text-[#1F2937]">
-                  {toBanglaDigits(card.count)} টি
-                </p>
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#C59B38]/40 bg-white p-6 shadow-sm">
-          <div>
-            <h2 className="text-base font-bold text-[#0B4631]">
-              মেকার-চেকার ফতোয়া ওয়ার্কবেঞ্চ (Phase 10 Ready)
-            </h2>
-            <p className="mt-1 text-xs sm:text-sm text-[#4B5563]">
-              বর্তমানে {user.roleLabelBn} হিসেবে সক্রিয় সেশন যাচাইকৃত। প্রকাশিত ফতোয়া আর্কাইভ নিচে থেকে দেখুন।
-            </p>
-          </div>
-          <Link
-            href="/darul-ifta"
-            className="inline-flex min-h-[44px] items-center rounded-lg bg-[#0B4631] px-5 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-[#073323]"
-          >
-            প্রকাশিত দারুল ইফতা আর্কাইভ →
-          </Link>
-        </div>
-      </div>
+      <MuftiWorkbenchClient
+        initialFatwas={fatwas}
+        currentUserId={user.id}
+        currentUserRole={user.role}
+        currentUserName={user.nameBn}
+      />
     </PortalShell>
   );
 }

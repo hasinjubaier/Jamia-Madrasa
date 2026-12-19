@@ -659,6 +659,40 @@ async function main() {
     },
   });
 
+  await prisma.donation.upsert({
+    where: { receiptNo: "JM-DON-1448-0003" },
+    update: {},
+    create: {
+      receiptNo: "JM-DON-1448-0003",
+      fundType: FundType.MOSQUE_CONSTRUCTION,
+      amountBdt: 50000,
+      donorName: "আলহাজ্ব আব্দুর রহিম (মসজিদ অনুদান)",
+      donorPhone: "+8801715006677",
+      channel: PaymentChannel.SSLCOMMERZ_CARD,
+      gatewayTrxId: "SSL202612189903",
+      status: DonationStatus.AUTO_VERIFIED,
+      smsReceiptSent: true,
+      verificationHash: sha256("JM-DON-1448-0003|50000|MOSQUE_CONSTRUCTION"),
+    },
+  });
+
+  await prisma.donation.upsert({
+    where: { receiptNo: "JM-DON-1448-0004" },
+    update: {},
+    create: {
+      receiptNo: "JM-DON-1448-0004",
+      fundType: FundType.GENERAL_SADAQAH,
+      amountBdt: 5000,
+      donorName: "মোঃ তাওহীদ ইসলাম (সদকা)",
+      donorPhone: "+8801915007788",
+      channel: PaymentChannel.ROCKET,
+      gatewayTrxId: "RKT202612189904",
+      status: DonationStatus.AUTO_VERIFIED,
+      smsReceiptSent: true,
+      verificationHash: sha256("JM-DON-1448-0004|5000|GENERAL_SADAQAH"),
+    },
+  });
+
   await prisma.khorakiPayment.upsert({
     where: { receiptNo: "JM-KHR-1448-0001" },
     update: {},
@@ -881,6 +915,43 @@ async function main() {
       makerId: muftiSaniId,
       checkerId: chiefMuftiId,
       hijriDateLabel: "২৪ জুমাদাল উখরা ১৪৪৮ হিজরি",
+      publishedAt: null,
+    },
+    {
+      fatwaNumber: "FTW-1448-0110",
+      trackingCode: "IF-1448-0110",
+      category: "নামাজ ও ইবাদত",
+      askerName: "মুহাম্মাদ আশরাফ আলী",
+      askerPhone: "+8801714556677",
+      questionTitleBn:
+        "জামাতে শেষ বৈঠকে তাশাহহুদের পর ইমাম সালাম না ফেরালে মুক্তাদির করণীয়",
+      questionBodyBn:
+        "জামাতে নামাজের শেষ বৈঠকে মুক্তাদী ইমামের সাথে তাশাহহুদ পাঠ শেষ করার পরও যদি ইমাম দীর্ঘক্ষণ সালাম না ফেরান, তবে মুক্তাদীর করণীয় কী?",
+      answerBodyBn:
+        "বিসমিল্লাহির রাহমানির রাহীম। জামাতে নামাজের শেষ বৈঠকে মুক্তাদী ইমামের সাথে তাশাহহুদ পাঠ শেষ করলে চুপচাপ অপেক্ষা করবে না; বরং তাশাহহুদ শেষে দরূদ শরীফ ও দুআয়ে মাসূরা পাঠ করবে এবং ইমামের সালাম ফেরানোর সাথে সাথে সালাম ফেরাবে। ইমামের আগে একাকী সালাম ফেরানো যাবে না।",
+      arabicHawalaRtl:
+        "الْمَأْمُومُ إِذَا أَتَمَّ التَّشَهُّدَ لَا يُسَلِّمُ بَلْ يَقْرَأُ الصَّلَاةَ وَالدُّعَاءَ وَيَنْتَظِرُ الإِمَامَ. (الفتاوى الهندية: ١/١٢٥؛ رد المحتار: ٢/٢١٨)",
+      status: FatwaStatus.DRAFTED_BY_MUFTI_SANI,
+      makerId: muftiSaniId,
+      checkerId: null,
+      hijriDateLabel: "২৫ জুমাদাল উখরা ১৪৪৮ হিজরি",
+      publishedAt: null,
+    },
+    {
+      fatwaNumber: "FTW-1448-0111",
+      trackingCode: "IF-1448-0111",
+      category: "পবিত্রতা ও তাহারাত",
+      askerName: null,
+      askerPhone: "+8801815667788",
+      questionTitleBn: "চামড়ার মোজার ওপর মাসেহ করার শরয়ী শর্তাবলি ও সময়সীমা",
+      questionBodyBn:
+        "শীতকালে চামড়ার মোজা পরিধান করে ওজুর সময় মাসেহ করার জন্য কী কী শর্ত পূরণ করতে হয় এবং মুকীম ও মুসাফিরের জন্য এর মেয়াদ কত?",
+      answerBodyBn: null,
+      arabicHawalaRtl: null,
+      status: FatwaStatus.INCOMING_QUESTION,
+      makerId: null,
+      checkerId: null,
+      hijriDateLabel: "২৫ জুমাদাল উখরা ১৪৪৮ হিজরি",
       publishedAt: null,
     },
   ];

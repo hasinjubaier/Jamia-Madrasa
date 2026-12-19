@@ -1,135 +1,143 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { Award, BookOpen, CalendarDays, DoorOpen, Wallet } from "lucide-react";
 import prisma from "@/lib/prisma";
+import { getBilingualHijriDate } from "@/lib/hijri";
 import { requirePortalRole } from "@/lib/auth/rbac";
+import { serializeGuardianWorkspaceData } from "@/lib/portal/serializer";
 import { PortalShell } from "@/components/portal/PortalShell";
-import { toBanglaDigits } from "@/lib/hijri";
+import { GuardianWorkspaceClient } from "@/components/portal/guardian/GuardianWorkspaceClient";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: {
-    absolute: "অভিভাবক ড্যাশবোর্ড | Guardian Portal — জামিয়া মাদ্রাসা",
+    absolute: "অভিভাবক পোর্টাল | Guardian Dashboard — জামিয়া মাদ্রাসা",
   },
   robots: { index: false, follow: false },
 };
 
 export default async function GuardianPortalPage() {
   const user = await requirePortalRole("/portal/guardian");
+  const dateInfo = getBilingualHijriDate();
 
-  const students = await prisma.student
-    .findMany({
+  const [dbGuardianRes, studentsRes] = await Promise.allSettled([
+    prisma.user.findUnique({
+      where: { id: user.id },
+      select: { name: true, phone: true },
+    }),
+    prisma.student.findMany({
       where: { guardianId: user.id, isActive: true },
+      orderBy: { rollNumber: "asc" },
       select: {
         id: true,
         rollNumber: true,
         nameBn: true,
         nameEn: true,
+        section: true,
+        residentialType: true,
         isLillahOrphan: true,
-        department: { select: { nameBn: true } },
-        _count: {
+        monthlyKhoraki: true,
+        department: {
+          select: { id: true, slug: true, nameBn: true, nameEn: true },
+        },
+        hifzLogs: {
+          orderBy: { logDate: "desc" },
+          take: 10,
           select: {
-            hifzLogs: true,
-            khorakiPayments: true,
-            gatepassRequests: true,
+            id: true,
+            logDate: true,
+            sabaqPara: true,
+            sabaqPage: true,
+            satSabaqGrade: true,
+            amukhtaAmount: true,
+            attendance: true,
+            ustadRemark: true,
+          },
+        },
+        gatepassRequests: {
+          orderBy: { createdAt: "desc" },
+          take: 15,
+          select: {
+            id: true,
+            studentId: true,
+            requestedByName: true,
+            reason: true,
+            leaveDays: true,
+            status: true,
+            createdAt: true,
+          },
+        },
+        khorakiPayments: {
+          orderBy: { createdAt: "desc" },
+          take: 10,
+          select: {
+            id: true,
+            receiptNo: true,
+            billingMonth: true,
+            amountBdt: true,
+            channel: true,
+            status: true,
+            createdAt: true,
           },
         },
       },
-    })
-    .catch(() => []);
+    }),
+  ]);
+
+  const dbGuardian =
+    dbGuardianRes.status === "fulfilled" ? dbGuardianRes.value : null;
+  const students = studentsRes.status === "fulfilled" ? studentsRes.value : [];
+
+  const smsLogs = dbGuardian?.phone
+    ? await prisma.smsLog
+        .findMany({
+          where: {
+            phone: dbGuardian.phone,
+            category: {
+              in: [
+                "HIFZ_DAILY_REPORT",
+                "KHORAKI_PAYMENT",
+                "GATEPASS_APPROVED",
+                "GATEPASS_REJECTED",
+                "GATEPASS_REQUESTED",
+              ],
+            },
+          },
+          orderBy: { createdAt: "desc" },
+          take: 15,
+          select: {
+            id: true,
+            phone: true,
+            category: true,
+            message: true,
+            status: true,
+            createdAt: true,
+          },
+        })
+        .catch(() => [])
+    : [];
+
+  const initialData = serializeGuardianWorkspaceData({
+    guardianName: dbGuardian?.name ?? user.nameBn,
+    guardianPhone: dbGuardian?.phone ?? "",
+    students,
+    smsLogs,
+  });
+
+  const pendingCount = initialData.students.reduce(
+    (sum, s) =>
+      sum + s.gatepasses.filter((gp) => gp.status === "PENDING").length,
+    0
+  );
 
   return (
     <PortalShell
       user={user}
-      titleEn="Guardian Dashboard & Student Overview"
-      subtitleBn="অভিভাবক ড্যাশবোর্ড — শিক্ষার্থীর হিফজ, খোরাকি ও গেটপাস তথ্য"
+      titleEn="আসসালামু আলাইকুম, অভিভাবক পোর্টাল • Guardian Portal"
+      subtitleBn="ড্যাশবোর্ড / Overview • শিক্ষার্থীর দৈনিক হিফজ, খোরাকি ও গেটপাস তথ্য"
+      dateLabel={`${dateInfo.hijriBn} • ${dateInfo.gregorianBn}`}
+      notificationCount={pendingCount}
     >
-      <div className="space-y-6">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-xl border border-[#E5E7EB] bg-white p-5 shadow-xs">
-            <BookOpen className="h-5 w-5 text-[#0B4631]" aria-hidden="true" />
-            <p className="mt-2 text-xs text-[#4B5563]">সংযুক্ত শিক্ষার্থী</p>
-            <p className="mt-1 text-2xl font-bold text-[#0B4631]">
-              {toBanglaDigits(students.length)} জন
-            </p>
-          </div>
-          <div className="rounded-xl border border-[#E5E7EB] bg-white p-5 shadow-xs">
-            <CalendarDays className="h-5 w-5 text-[#C59B38]" aria-hidden="true" />
-            <p className="mt-2 text-xs text-[#4B5563]">হিফজ সবক লগ</p>
-            <p className="mt-1 text-2xl font-bold text-[#1F2937]">
-              {toBanglaDigits(
-                students.reduce((sum, s) => sum + s._count.hifzLogs, 0)
-              )}
-              টি
-            </p>
-          </div>
-          <div className="rounded-xl border border-[#E5E7EB] bg-white p-5 shadow-xs">
-            <Wallet className="h-5 w-5 text-[#0B4631]" aria-hidden="true" />
-            <p className="mt-2 text-xs text-[#4B5563]">খোরাকি রেকর্ড</p>
-            <p className="mt-1 text-2xl font-bold text-[#1F2937]">
-              {toBanglaDigits(
-                students.reduce((sum, s) => sum + s._count.khorakiPayments, 0)
-              )}
-              টি
-            </p>
-          </div>
-          <div className="rounded-xl border border-[#E5E7EB] bg-white p-5 shadow-xs">
-            <DoorOpen className="h-5 w-5 text-[#C59B38]" aria-hidden="true" />
-            <p className="mt-2 text-xs text-[#4B5563]">গেটপাস অনুরোধ</p>
-            <p className="mt-1 text-2xl font-bold text-[#1F2937]">
-              {toBanglaDigits(
-                students.reduce((sum, s) => sum + s._count.gatepassRequests, 0)
-              )}
-              টি
-            </p>
-          </div>
-        </div>
-
-        <section className="rounded-xl border border-[#E5E7EB] bg-white p-6 shadow-sm">
-          <h2 className="text-base font-bold text-[#1F2937]">
-            আপনার অধীনস্থ শিক্ষার্থী তালিকা (Linked Students)
-          </h2>
-          {students.length === 0 ? (
-            <p className="mt-3 text-sm text-[#4B5563]">
-              এই মুহূর্তে আপনার অ্যাকাউন্টের সাথে কোনো সক্রিয় শিক্ষার্থী যুক্ত নেই।
-            </p>
-          ) : (
-            <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
-              {students.map((st) => (
-                <div
-                  key={st.id}
-                  className="flex items-center justify-between gap-4 rounded-xl border border-[#E5E7EB] bg-[#F8F7F2] p-4"
-                >
-                  <div>
-                    <p className="text-sm font-bold text-[#0B4631]">
-                      {st.nameBn}{" "}
-                      <span className="font-ui text-xs text-[#4B5563]">
-                        ({st.rollNumber})
-                      </span>
-                    </p>
-                    <p className="mt-0.5 text-xs text-[#4B5563]">
-                      {st.department.nameBn}
-                    </p>
-                    {st.isLillahOrphan && (
-                      <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-[#FDF8E8] px-2.5 py-0.5 text-[11px] font-bold text-[#8A691B]">
-                        <Award className="h-3 w-3" aria-hidden="true" />
-                        <span>লিল্লাহ ফ্রি বোর্ডিং</span>
-                      </span>
-                    )}
-                  </div>
-                  <Link
-                    href={`/results?roll=${encodeURIComponent(st.rollNumber)}`}
-                    className="inline-flex min-h-[44px] shrink-0 items-center rounded-lg bg-[#0B4631] px-4 py-2 text-xs font-semibold text-white hover:bg-[#073323]"
-                  >
-                    ফলাফল ও সবক দেখুন →
-                  </Link>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      </div>
+      <GuardianWorkspaceClient initialData={initialData} />
     </PortalShell>
   );
 }

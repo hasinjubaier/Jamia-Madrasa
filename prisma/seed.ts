@@ -273,6 +273,23 @@ async function main() {
     },
   });
 
+  const student4 = await prisma.student.upsert({
+    where: { rollNumber: "JM-1448-N004" },
+    update: {},
+    create: {
+      rollNumber: "JM-1448-N004",
+      nameBn: "আব্রারুল আলম",
+      nameEn: "Abrarul Alam",
+      departmentId: deptBySlug["noorani-maktab"],
+      section: "নূরানী শাখা-খ",
+      residentialType: ResidentialType.ABASHIK_BOARDING,
+      isLillahOrphan: false,
+      monthlyKhoraki: 2500,
+      guardianId: guardian2Id,
+      isActive: true,
+    },
+  });
+
   await prisma.admissionApplication.upsert({
     where: { rollNumber: "ADM-1448-0101" },
     update: {},
@@ -551,6 +568,43 @@ async function main() {
         approvedById: nazimId,
         guardianSmsSent: true,
       },
+    });
+  }
+
+  const pendingGatepassCount = await prisma.gatepassRequest.count({
+    where: { status: GatepassStatus.PENDING },
+  });
+  if (pendingGatepassCount === 0) {
+    await prisma.gatepassRequest.createMany({
+      data: [
+        {
+          studentId: studentRaihan.id,
+          requestedByName: "জনাব রফিকুল ইসলাম (পিতা)",
+          reason: "মেডিকেল চেকআপ ও চোখের ডাক্তার দেখানো",
+          leaveDays: 1,
+          makerUstadName: "অভিভাবক: জনাব রফিকুল ইসলাম",
+          status: GatepassStatus.PENDING,
+          guardianSmsSent: true,
+        },
+        {
+          studentId: student2.id,
+          requestedByName: "মাওলানা হোসাইন আহমদ",
+          reason: "পারিবারিক জরুরি প্রয়োজনে বাড়ি গমন",
+          leaveDays: 3,
+          makerUstadName: "মাওলানা হোসাইন আহমদ",
+          status: GatepassStatus.PENDING,
+          guardianSmsSent: false,
+        },
+        {
+          studentId: student4.id,
+          requestedByName: "মাওলানা আব্দুল কারীম",
+          reason: "অসুস্থতা — জ্বরের জন্য চিকিৎসা ও বিশ্রাম",
+          leaveDays: 2,
+          makerUstadName: "মাওলানা আব্দুল কারীম",
+          status: GatepassStatus.PENDING,
+          guardianSmsSent: false,
+        },
+      ],
     });
   }
 

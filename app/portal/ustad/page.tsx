@@ -1,81 +1,184 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { BookOpen, ClipboardCheck, DoorOpen } from "lucide-react";
 import prisma from "@/lib/prisma";
+import { getBilingualHijriDate } from "@/lib/hijri";
 import { requirePortalRole } from "@/lib/auth/rbac";
+import { serializeUstadWorkspaceData } from "@/lib/portal/serializer";
 import { PortalShell } from "@/components/portal/PortalShell";
-import { toBanglaDigits } from "@/lib/hijri";
+import { UstadWorkspaceClient } from "@/components/portal/ustad/UstadWorkspaceClient";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: {
-    absolute: "উস্তাদ ড্যাশবোর্ড | Ustad Portal — জামিয়া মাদ্রাসা",
+    absolute: "উস্তাদ ও হিফজ অপারেশন পোর্টাল | Ustad Portal — জামিয়া মাদ্রাসা",
   },
   robots: { index: false, follow: false },
 };
 
+async function loadUstadDashboard(userId: string, userName: string) {
+  const now = new Date();
+  const todayIso = now.toISOString().slice(0, 10);
+  const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+
+  const [
+    departmentsRes,
+    studentsRes,
+    pendingRes,
+    recentRes,
+    weeklyLogsRes,
+  ] = await Promise.allSettled([
+    prisma.department.findMany({
+      orderBy: { displayOrder: "asc" },
+      select: { id: true, slug: true, nameBn: true, nameEn: true },
+    }),
+    prisma.student.findMany({
+      where: { isActive: true },
+      orderBy: [{ department: { displayOrder: "asc" } }, { rollNumber: "asc" }],
+      take: 50,
+      select: {
+        id: true,
+        rollNumber: true,
+        nameBn: true,
+        nameEn: true,
+        section: true,
+        residentialType: true,
+        isLillahOrphan: true,
+        department: {
+          select: { id: true, slug: true, nameBn: true, nameEn: true },
+        },
+        guardian: {
+          select: { phone: true },
+        },
+        hifzLogs: {
+          orderBy: { logDate: "desc" },
+          take: 1,
+          select: {
+            sabaqPara: true,
+            sabaqPage: true,
+            satSabaqGrade: true,
+            amukhtaAmount: true,
+            attendance: true,
+            ustadRemark: true,
+            logDate: true,
+          },
+        },
+      },
+    }),
+    prisma.gatepassRequest.findMany({
+      where: { status: "PENDING" },
+      orderBy: { createdAt: "desc" },
+      take: 25,
+      select: {
+        id: true,
+        studentId: true,
+        requestedByName: true,
+        reason: true,
+        leaveDays: true,
+        makerUstadName: true,
+        status: true,
+        createdAt: true,
+        student: {
+          select: {
+            nameBn: true,
+            nameEn: true,
+            rollNumber: true,
+            department: { select: { nameBn: true } },
+          },
+        },
+        approvedBy: { select: { name: true } },
+      },
+    }),
+    prisma.gatepassRequest.findMany({
+      where: { status: { in: ["APPROVED", "REJECTED"] } },
+      orderBy: { updatedAt: "desc" },
+      take: 8,
+      select: {
+        id: true,
+        studentId: true,
+        requestedByName: true,
+        reason: true,
+        leaveDays: true,
+        makerUstadName: true,
+        status: true,
+        createdAt: true,
+        student: {
+          select: {
+            nameBn: true,
+            nameEn: true,
+            rollNumber: true,
+            department: { select: { nameBn: true } },
+          },
+        },
+        approvedBy: { select: { name: true } },
+      },
+    }),
+    prisma.hifzSabaqLog.count({
+      where: { logDate: { gte: sevenDaysAgo } },
+    }),
+  ]);
+
+  const departments =
+    departmentsRes.status === "fulfilled" ? departmentsRes.value : [];
+  const students = studentsRes.status === "fulfilled" ? studentsRes.value : [];
+  const pendingGatepassesRaw =
+    pendingRes.status === "fulfilled" ? pendingRes.value : [];
+  const recentDecisionsRaw =
+    recentRes.status === "fulfilled" ? recentRes.value : [];
+  const weeklySabaqLogsCount =
+    weeklyLogsRes.status === "fulfilled" ? weeklyLogsRes.value : 0;
+
+  const pendingIds = pendingGatepassesRaw.map((p) => p.id);
+  const makerAudits =
+    pendingIds.length > 0
+      ? await prisma.auditLog
+          .findMany({
+            where: {
+              targetType: "GatepassRequest",
+              targetId: { in: pendingIds },
+              action: "GATEPASS_REQUESTED",
+            },
+            select: { targetId: true, actorId: true },
+          })
+          .catch(() => [])
+      : [];
+
+  const makerByGatepassId = new Map(
+    makerAudits.map((a) => [a.targetId, a.actorId])
+  );
+
+  const initialData = serializeUstadWorkspaceData({
+    departments,
+    students,
+    pendingGatepasses: pendingGatepassesRaw.map((gp) => ({
+      ...gp,
+      makerUserId: makerByGatepassId.get(gp.id) ?? null,
+    })),
+    recentGatepassDecisions: recentDecisionsRaw,
+    weeklySabaqLogsCount,
+    currentUserId: userId,
+    currentUserName: userName,
+  });
+
+  return { initialData, todayIso };
+}
+
 export default async function UstadPortalPage() {
   const user = await requirePortalRole("/portal/ustad");
-
-  const [hifzStudentsCount, loggedCount] = await Promise.all([
-    prisma.student
-      .count({
-        where: { isActive: true, department: { slug: "hifzul-quran" } },
-      })
-      .catch(() => 0),
-    prisma.hifzSabaqLog
-      .count({ where: { ustadId: user.id } })
-      .catch(() => 0),
-  ]);
+  const dateInfo = getBilingualHijriDate();
+  const { initialData, todayIso } = await loadUstadDashboard(
+    user.id,
+    user.nameBn
+  );
 
   return (
     <PortalShell
       user={user}
-      titleEn="Hifz Ustad & Classroom Dashboard"
-      subtitleBn="উস্তাদ পোর্টাল — দৈনিক হিফজ সবক এন্ট্রি ও উপস্থিতি ব্যবস্থাপনা"
+      titleEn={`আসসালামু আলাইকুম, ${user.nameBn} • Ustad Operations`}
+      subtitleBn="উস্তাদ ও হিফজ ক্লাসরুম পোর্টাল • Jamia Madrasa Academic Control Center"
+      dateLabel={`${dateInfo.hijriBn} • ${dateInfo.gregorianBn}`}
+      notificationCount={initialData.kpis.pendingGatepassesCount}
     >
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
-        <div className="rounded-xl border border-[#E5E7EB] border-t-4 border-t-[#0B4631] bg-white p-6 shadow-sm">
-          <BookOpen className="h-6 w-6 text-[#0B4631]" aria-hidden="true" />
-          <h2 className="mt-3 text-base font-bold text-[#1F2937]">
-            দৈনিক হিফজ সবক ও আমুখতা লগ
-          </h2>
-          <p className="mt-1 text-xs text-[#4B5563]">
-            মোট সক্রিয় হিফজ ছাত্র: {toBanglaDigits(hifzStudentsCount)} জন • রেকর্ডকৃত লগ:{" "}
-            {toBanglaDigits(loggedCount)}টি
-          </p>
-          <span className="mt-4 inline-flex rounded-full bg-[#EAF4EF] px-3 py-1 text-xs font-bold text-[#0B4631]">
-            Phase 9 এ পূর্ণাঙ্গ সবক এন্ট্রি মডিউল যুক্ত হবে
-          </span>
-        </div>
-
-        <div className="rounded-xl border border-[#E5E7EB] border-t-4 border-t-[#C59B38] bg-white p-6 shadow-sm">
-          <ClipboardCheck className="h-6 w-6 text-[#8A691B]" aria-hidden="true" />
-          <h2 className="mt-3 text-base font-bold text-[#1F2937]">
-            বোর্ডিং ও ক্লাস উপস্থিতি
-          </h2>
-          <p className="mt-1 text-xs text-[#4B5563]">
-            প্রতিদিনের ফজর-পরবর্তী সবক ও মাগরিব-পরবর্তী আমুখতা হাজিরা।
-          </p>
-          <Link
-            href="/results"
-            className="mt-4 inline-flex min-h-[44px] items-center rounded-lg border border-[#0B4631] px-4 py-2 text-xs font-semibold text-[#0B4631] hover:bg-[#EAF4EF]"
-          >
-            অভিভাবক ফলাফল পোর্টাল দেখুন →
-          </Link>
-        </div>
-
-        <div className="rounded-xl border border-[#E5E7EB] border-t-4 border-t-[#0B4631] bg-white p-6 shadow-sm">
-          <DoorOpen className="h-6 w-6 text-[#0B4631]" aria-hidden="true" />
-          <h2 className="mt-3 text-base font-bold text-[#1F2937]">
-            আবাসিক গেটপাস সুপারিশ (Maker)
-          </h2>
-          <p className="mt-1 text-xs text-[#4B5563]">
-            শিক্ষার্থীর ছুটির আবেদন যাচাই করে নাযেমে তালীমাতের নিকট প্রেরণ।
-          </p>
-        </div>
-      </div>
+      <UstadWorkspaceClient initialData={initialData} todayIso={todayIso} />
     </PortalShell>
   );
 }

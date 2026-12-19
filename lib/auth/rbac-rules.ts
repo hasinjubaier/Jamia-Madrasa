@@ -102,6 +102,11 @@ export const MUFTI_WORKBENCH_ROLES: readonly SchemaRole[] = [
   "CHIEF_MUFTI",
 ] as const;
 
+export const TOP_ADMIN_ROLES: readonly SchemaRole[] = [
+  "MUHTAMIM",
+  "NAZIM_E_TALIMAT",
+] as const;
+
 export const FINANCE_ADMIN_ROLES: readonly SchemaRole[] = [
   "MUHTAMIM",
   "NAZIM_E_TALIMAT",
@@ -116,7 +121,7 @@ export const SECURITY_AUDIT_ROLES: readonly SchemaRole[] = [
 
 /**
  * Enforces strict portal isolation: base `/portal/*` prefixes map 1-to-1 to their
- * role group, while specialized sub-routes enforce granular Finance & Security oversight.
+ * role group, while specialized sub-routes enforce granular Finance, Provisioning & Security oversight.
  */
 export function isRoleAuthorizedForPath(
   role: string | null | undefined,
@@ -129,6 +134,15 @@ export function isRoleAuthorizedForPath(
 
   if (normalizedPath === "/portal" || normalizedPath === "/portal/") {
     return true;
+  }
+
+  if (
+    normalizedPath === "/portal/admin/users" ||
+    normalizedPath.startsWith("/portal/admin/users/") ||
+    normalizedPath === "/portal/admin/admissions" ||
+    normalizedPath.startsWith("/portal/admin/admissions/")
+  ) {
+    return (TOP_ADMIN_ROLES as readonly string[]).includes(meta.role);
   }
 
   if (

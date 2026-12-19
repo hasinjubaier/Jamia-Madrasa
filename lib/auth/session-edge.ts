@@ -23,6 +23,16 @@ export interface ChallengePayload {
   exp: number;
 }
 
+export interface ActivationPayload {
+  otpId: string;
+  userId: string;
+  studentId: string;
+  rollNumber: string;
+  purpose: "GUARDIAN_ACTIVATION";
+  iat: number;
+  exp: number;
+}
+
 function resolveAuthSecret(overrideSecret?: string): string {
   if (overrideSecret && overrideSecret.length >= 16) {
     return overrideSecret;
@@ -191,6 +201,42 @@ export async function verifyChallengeToken(
     typeof parsed.userId !== "string" ||
     typeof parsed.role !== "string" ||
     typeof parsed.tab !== "string"
+  ) {
+    return null;
+  }
+  return parsed;
+}
+
+export async function signActivationToken(
+  input: Omit<ActivationPayload, "purpose" | "iat" | "exp">,
+  options?: { secret?: string; nowSec?: number; ttlSec?: number }
+): Promise<string> {
+  const iat = options?.nowSec ?? Math.floor(Date.now() / 1000);
+  const exp = iat + (options?.ttlSec ?? CHALLENGE_TTL_SECONDS);
+  const payload: ActivationPayload = {
+    otpId: input.otpId,
+    userId: input.userId,
+    studentId: input.studentId,
+    rollNumber: input.rollNumber,
+    purpose: "GUARDIAN_ACTIVATION",
+    iat,
+    exp,
+  };
+  return signPayloadObject(payload, options?.secret);
+}
+
+export async function verifyActivationToken(
+  token: string | null | undefined,
+  options?: { secret?: string; nowSec?: number }
+): Promise<ActivationPayload | null> {
+  const parsed = await verifyPayloadToken<ActivationPayload>(token, options);
+  if (
+    !parsed ||
+    parsed.purpose !== "GUARDIAN_ACTIVATION" ||
+    typeof parsed.otpId !== "string" ||
+    typeof parsed.userId !== "string" ||
+    typeof parsed.studentId !== "string" ||
+    typeof parsed.rollNumber !== "string"
   ) {
     return null;
   }

@@ -32,6 +32,7 @@ interface SidebarNavItem {
   iconName:
     | "dashboard"
     | "students"
+    | "admissions"
     | "hifz"
     | "gatepass"
     | "khoraki"
@@ -45,6 +46,8 @@ function renderNavIcon(name: SidebarNavItem["iconName"]) {
   switch (name) {
     case "students":
       return <Users className={cls} aria-hidden="true" />;
+    case "admissions":
+      return <ClipboardCheck className={cls} aria-hidden="true" />;
     case "hifz":
       return <BookOpen className={cls} aria-hidden="true" />;
     case "gatepass":
@@ -215,13 +218,29 @@ function getSidebarNavForRole(role: string): SidebarNavItem[] {
   ];
 
   if (role === "MUHTAMIM" || role === "NAZIM_E_TALIMAT") {
-    adminItems.push({
-      key: "audit",
-      labelBn: "নিরাপত্তা ও অডিট Logs",
-      labelEn: "Security & Audit Trail",
-      href: "/portal/admin/security",
-      iconName: "audit",
-    });
+    adminItems.push(
+      {
+        key: "users",
+        labelBn: "ব্যবহারকারী ও স্টাফ",
+        labelEn: "Users & Roles",
+        href: "/portal/admin/users",
+        iconName: "students",
+      },
+      {
+        key: "admissions",
+        labelBn: "ভর্তি ও নোটিশ CMS",
+        labelEn: "Admissions & CMS",
+        href: "/portal/admin/admissions",
+        iconName: "admissions",
+      },
+      {
+        key: "audit",
+        labelBn: "নিরাপত্তা ও অডিট Logs",
+        labelEn: "Security & Audit Trail",
+        href: "/portal/admin/security",
+        iconName: "audit",
+      }
+    );
   }
 
   adminItems.push({

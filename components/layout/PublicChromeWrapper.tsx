@@ -10,7 +10,9 @@ export function PublicChromeWrapper({
 }) {
   const pathname = usePathname();
   const isPrivateWorkspace =
-    pathname === "/login" || pathname.startsWith("/portal");
+    pathname === "/login" ||
+    pathname === "/activate" ||
+    pathname.startsWith("/portal");
 
   if (isPrivateWorkspace) {
     return null;

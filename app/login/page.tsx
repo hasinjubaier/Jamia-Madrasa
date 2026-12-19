@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string }>;
+  searchParams: Promise<{ next?: string; activated?: string }>;
 }) {
   const sp = await searchParams;
   const session = await getServerSession();
@@ -26,5 +26,6 @@ export default async function LoginPage({
   }
 
   const nextPath = typeof sp.next === "string" ? sp.next : undefined;
-  return <LoginGatewayClient requestedNext={nextPath} />;
+  const activated = sp.activated === "1";
+  return <LoginGatewayClient requestedNext={nextPath} activated={activated} />;
 }

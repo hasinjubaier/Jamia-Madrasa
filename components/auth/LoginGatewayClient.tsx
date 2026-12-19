@@ -28,9 +28,13 @@ import { toBanglaDigits } from "@/lib/hijri";
 
 interface LoginGatewayClientProps {
   requestedNext?: string;
+  activated?: boolean;
 }
 
-export function LoginGatewayClient({ requestedNext }: LoginGatewayClientProps) {
+export function LoginGatewayClient({
+  requestedNext,
+  activated = false,
+}: LoginGatewayClientProps) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<LoginTabKey>("GUARDIAN");
   const [identifier, setIdentifier] = useState("");
@@ -315,6 +319,22 @@ export function LoginGatewayClient({ requestedNext }: LoginGatewayClientProps) {
               </div>
             </div>
 
+            {activated && (
+              <div
+                role="status"
+                className="mb-4 flex items-start gap-2.5 rounded-xl border border-[#0B4631]/25 bg-[#EAF4EF] px-3.5 py-2.5 text-xs font-medium text-[#0B4631]"
+              >
+                <CheckCircle2
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[#0B4631]"
+                  aria-hidden="true"
+                />
+                <span>
+                  অ্যাকাউন্ট সফলভাবে সক্রিয় হয়েছে! এখন আপনার মোবাইল নম্বর ও নতুন
+                  পাসওয়ার্ড দিয়ে লগইন করুন।
+                </span>
+              </div>
+            )}
+
             {/* 4 Role Switcher Tabs (2x2 mobile / 4-col desktop) */}
             <div
               role="tablist"
@@ -541,18 +561,28 @@ export function LoginGatewayClient({ requestedNext }: LoginGatewayClientProps) {
             </form>
 
             {/* Trust Pill & Support Link */}
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#E5E7EB] pt-3.5 text-[11px] text-[#4B5563]">
-              <button
-                type="button"
-                onClick={() => setShowHelpModal(true)}
-                className="inline-flex items-center gap-1 font-medium text-[#0B4631] hover:underline"
-              >
-                <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>পাসওয়ার্ড সহায়িকা (Help)</span>
-              </button>
-              <span className="font-ui">
-                আইটি হেল্পলাইন: +880 1712-345678
-              </span>
+            <div className="mt-4 space-y-2 border-t border-[#E5E7EB] pt-3.5 text-[11px] text-[#4B5563]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowHelpModal(true)}
+                  className="inline-flex min-h-[36px] items-center gap-1 font-medium text-[#0B4631] hover:underline"
+                >
+                  <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>পাসওয়ার্ড সহায়িকা (Help)</span>
+                </button>
+                <span className="font-ui">
+                  আইটি হেল্পলাইন: +880 1712-345678
+                </span>
+              </div>
+              <div className="rounded-lg border border-[#C59B38]/30 bg-[#FDF8E8]/70 px-3 py-2 text-center">
+                <Link
+                  href="/activate"
+                  className="inline-flex min-h-[36px] items-center justify-center font-semibold text-[#0B4631] hover:underline"
+                >
+                  নতুন ভর্তিকৃত অভিভাবক? অ্যাকাউন্ট অ্যাক্টিভেট করুন →
+                </Link>
+              </div>
             </div>
           </div>
 

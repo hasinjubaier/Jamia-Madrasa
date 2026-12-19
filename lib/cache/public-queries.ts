@@ -1,4 +1,4 @@
-import { revalidateTag, unstable_cache } from "next/cache";
+import { revalidatePath, revalidateTag, unstable_cache } from "next/cache";
 import prisma from "@/lib/prisma";
 import { ACADEMIC_DEPARTMENTS } from "@/lib/data/academic-content";
 import {
@@ -130,6 +130,15 @@ export function safeRevalidateTag(tag: string): void {
   if (process.env.VITEST || process.env.NODE_ENV === "test") return;
   try {
     revalidateTag(tag, "max");
+  } catch {
+    // Ignore when called outside Next.js request context
+  }
+}
+
+export function safeRevalidatePath(path: string): void {
+  if (process.env.VITEST || process.env.NODE_ENV === "test") return;
+  try {
+    revalidatePath(path);
   } catch {
     // Ignore when called outside Next.js request context
   }

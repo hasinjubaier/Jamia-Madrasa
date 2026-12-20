@@ -1,28 +1,38 @@
 import { randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog } from "@/lib/prisma";
 import { FINANCE_ADMIN_ROLES } from "@/lib/auth/rbac-rules";
 import { safeRevalidateTag } from "@/lib/cache/public-queries";
 import { toBanglaDigits } from "@/lib/hijri";
 import { buildUnifiedLedgerRows } from "@/lib/portal/accounts-ledger";
 import { requireApiPortalRoles } from "@/lib/portal/auth-guard";
+import {
+  assertAllowedFields,
+  parseSafeJsonBody,
+  verifySameOrigin,
+} from "@/lib/security/request-guard";
 import { validateKhorakiPayload } from "@/lib/validation/khoraki";
 
 export async function POST(request: NextRequest) {
+  const originCheck = verifySameOrigin(request);
+  if (!originCheck.ok) return originCheck.response;
+
   const auth = await requireApiPortalRoles(request, FINANCE_ADMIN_ROLES);
   if (!auth.ok) return auth.response;
 
-  let rawBody: unknown;
-  try {
-    rawBody = await request.json();
-  } catch {
-    return NextResponse.json(
-      { error: "অবৈধ অনুরোধ ফরম্যাট। (Invalid JSON payload)" },
-      { status: 400 }
-    );
-  }
+  const bodyCheck = await parseSafeJsonBody(request);
+  if (!bodyCheck.ok) return bodyCheck.response;
 
-  const parsed = validateKhorakiPayload(rawBody);
+  const fieldsCheck = assertAllowedFields(bodyCheck.data, [
+    "studentId",
+    "billingMonth",
+    "amountBdt",
+    "channel",
+    "referenceNote",
+  ]);
+  if (!fieldsCheck.ok) return fieldsCheck.response;
+
+  const parsed = validateKhorakiPayload(bodyCheck.data);
   if (!parsed.valid || !parsed.data) {
     return NextResponse.json(
       { error: parsed.error ?? "সঠিক খোরাকি পেমেন্ট তথ্য দিন।" },
@@ -151,7 +161,7 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
-    console.error("Record Khoraki error:", error);
+    console.error("Record Khoraki error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       { error: "খোরাকি এন্ট্রি সংরক্ষণে সার্ভার ত্রুটি হয়েছে।" },
       { status: 500 }

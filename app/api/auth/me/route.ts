@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog, withDbRetry } from "@/lib/prisma";
 import { serializeSessionUser } from "@/lib/auth/serializer";
 import {
   SESSION_COOKIE_NAME,
@@ -15,16 +15,18 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const user = await prisma.user.findUnique({
-      where: { id: payload.userId },
-      select: {
-        id: true,
-        name: true,
-        phone: true,
-        role: true,
-        isActive: true,
-      },
-    });
+    const user = await withDbRetry(() =>
+      prisma.user.findUnique({
+        where: { id: payload.userId },
+        select: {
+          id: true,
+          name: true,
+          phone: true,
+          role: true,
+          isActive: true,
+        },
+      })
+    );
 
     if (!user || !user.isActive) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -38,7 +40,7 @@ export async function GET(request: NextRequest) {
       { status: 200 }
     );
   } catch (error) {
-    console.error("Auth me lookup error:", error);
+    console.error("Auth me lookup error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       { error: "Unable to verify session" },
       { status: 503 }

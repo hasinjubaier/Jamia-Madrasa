@@ -7,8 +7,14 @@ import {
   OTP_RESEND_COOLDOWN_SECONDS,
   OTP_TTL_SECONDS,
 } from "@/lib/auth/otp";
-import { checkAndRecordRequestRateLimit } from "@/lib/auth/rate-limit";
+import { checkPersistentOtpGuard } from "@/lib/auth/rate-limit";
 import { signActivationToken } from "@/lib/auth/session-edge";
+import {
+  assertAllowedFields,
+  getSafeClientIp,
+  parseSafeJsonBody,
+  verifySameOrigin,
+} from "@/lib/security/request-guard";
 import {
   GENERIC_ACTIVATION_ERROR,
   validateGuardianActivationRequestPayload,
@@ -16,14 +22,34 @@ import {
 import { maskPhonePublic } from "@/lib/validation/donation";
 
 export async function POST(request: NextRequest) {
-  const clientIp =
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  const originCheck = verifySameOrigin(request);
+  if (!originCheck.ok) return originCheck.response;
 
-  const throttle = checkAndRecordRequestRateLimit(
-    `activate-req:${clientIp}`,
-    12,
-    60_000
-  );
+  const bodyCheck = await parseSafeJsonBody(request);
+  if (!bodyCheck.ok) return bodyCheck.response;
+
+  const fieldsCheck = assertAllowedFields(bodyCheck.data, [
+    "rollNumber",
+    "phone",
+  ]);
+  if (!fieldsCheck.ok) return fieldsCheck.response;
+
+  const rawRoll =
+    typeof bodyCheck.data.rollNumber === "string" ? bodyCheck.data.rollNumber : "";
+  const rawPhone =
+    typeof bodyCheck.data.phone === "string" ? bodyCheck.data.phone : "";
+  if (rawRoll.length > 40 || rawPhone.length > 32) {
+    return NextResponse.json(
+      { error: "রোল নম্বর বা মোবাইল নম্বরের দৈর্ঘ্য সীমা অতিক্রম করেছে।" },
+      { status: 400 }
+    );
+  }
+
+  const clientIp = getSafeClientIp(request);
+  const throttle = await checkPersistentOtpGuard({
+    kind: "ACTIVATE_REQUEST",
+    clientIp,
+  });
   if (!throttle.allowed) {
     return NextResponse.json(
       { error: "অতিরিক্ত অনুরোধ পাঠানো হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।" },
@@ -34,17 +60,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let rawBody: unknown;
-  try {
-    rawBody = await request.json();
-  } catch {
-    return NextResponse.json(
-      { error: GENERIC_ACTIVATION_ERROR },
-      { status: 400 }
-    );
-  }
-
-  const parsed = validateGuardianActivationRequestPayload(rawBody);
+  const parsed = validateGuardianActivationRequestPayload(bodyCheck.data);
   if (!parsed.valid || !parsed.data) {
     return NextResponse.json(
       { error: GENERIC_ACTIVATION_ERROR },

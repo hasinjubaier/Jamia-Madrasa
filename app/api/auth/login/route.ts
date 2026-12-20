@@ -7,14 +7,25 @@ import {
   OTP_RESEND_COOLDOWN_SECONDS,
   OTP_TTL_SECONDS,
 } from "@/lib/auth/otp";
-import { verifyPassword } from "@/lib/auth/password";
 import {
-  checkLoginRateLimit,
+  hashPassword,
+  needsPasswordRehash,
+  PASSWORD_MAX_LENGTH,
+  verifyPassword,
+} from "@/lib/auth/password";
+import {
+  checkPersistentLoginLockout,
   clearFailedAuthAttempts,
-  recordFailedAuthAttempt,
+  recordPersistentLoginFailure,
 } from "@/lib/auth/rate-limit";
 import { isRoleAllowedForTab } from "@/lib/auth/rbac-rules";
 import { signChallengeToken } from "@/lib/auth/session-edge";
+import {
+  assertAllowedFields,
+  getSafeClientIp,
+  parseSafeJsonBody,
+  verifySameOrigin,
+} from "@/lib/security/request-guard";
 import {
   validateAuthIdentifier,
   validateLoginTab,
@@ -26,17 +37,21 @@ const GENERIC_AUTH_ERROR =
   "মোবাইল/আইডি, রোল অথবা পাসওয়ার্ড সঠিক নয়। (Invalid credentials or role)";
 
 export async function POST(request: NextRequest) {
-  let rawBody: unknown;
-  try {
-    rawBody = await request.json();
-  } catch {
-    return NextResponse.json(
-      { error: "অবৈধ অনুরোধ ফরম্যাট। (Invalid JSON payload)" },
-      { status: 400 }
-    );
-  }
+  const originCheck = verifySameOrigin(request);
+  if (!originCheck.ok) return originCheck.response;
 
-  const record = (rawBody ?? {}) as Record<string, unknown>;
+  const bodyCheck = await parseSafeJsonBody(request);
+  if (!bodyCheck.ok) return bodyCheck.response;
+
+  const fieldsCheck = assertAllowedFields(bodyCheck.data, [
+    "roleTab",
+    "tab",
+    "identifier",
+    "password",
+  ]);
+  if (!fieldsCheck.ok) return fieldsCheck.response;
+
+  const record = bodyCheck.data;
   const roleTab = validateLoginTab(record.roleTab ?? record.tab);
   if (!roleTab) {
     return NextResponse.json(
@@ -45,16 +60,46 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const identCheck = validateAuthIdentifier(
-    typeof record.identifier === "string" ? record.identifier : ""
-  );
-  const passCheck = validatePasswordInput(record.password);
+  // Strict length ceilings BEFORE any DB query or scrypt CPU execution
+  if (typeof record.identifier !== "string") {
+    return NextResponse.json(
+      { error: "সঠিক মোবাইল নম্বর বা স্টাফ আইডি দিন।" },
+      { status: 400 }
+    );
+  }
+  const rawIdentifier = record.identifier.trim();
+  if (rawIdentifier.length < 3 || rawIdentifier.length > 100) {
+    return NextResponse.json(
+      { error: "মোবাইল নম্বর বা আইডি ৩ থেকে ১০০ অক্ষরের মধ্যে হতে হবে।" },
+      { status: 400 }
+    );
+  }
 
-  const clientIp =
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  if (
+    typeof record.password !== "string" ||
+    record.password.length === 0 ||
+    record.password.includes("\x00") ||
+    record.password.length > PASSWORD_MAX_LENGTH
+  ) {
+    return NextResponse.json(
+      {
+        error: `পাসওয়ার্ড ১ থেকে ${PASSWORD_MAX_LENGTH} অক্ষরের মধ্যে হতে হবে।`,
+      },
+      { status: 400 }
+    );
+  }
+
+  const identCheck = validateAuthIdentifier(rawIdentifier);
+  const passCheck = validatePasswordInput(record.password);
+  const clientIp = getSafeClientIp(request);
   const rateKey = `login:${clientIp}:${identCheck.normalized || "invalid"}`;
 
-  const limitCheck = checkLoginRateLimit(rateKey);
+  const limitCheck = await checkPersistentLoginLockout({
+    identifier: identCheck.normalized || rawIdentifier.slice(0, 64),
+    clientIp,
+    rateKey,
+  });
+
   if (!limitCheck.allowed) {
     return NextResponse.json(
       {
@@ -69,7 +114,12 @@ export async function POST(request: NextRequest) {
   }
 
   if (!identCheck.valid || !passCheck.valid) {
-    recordFailedAuthAttempt(rateKey);
+    await recordPersistentLoginFailure({
+      rateKey,
+      identifier: identCheck.normalized || rawIdentifier.slice(0, 64),
+      clientIp,
+      roleTab,
+    });
     return NextResponse.json({ error: GENERIC_AUTH_ERROR }, { status: 401 });
   }
 
@@ -79,7 +129,12 @@ export async function POST(request: NextRequest) {
         ? { phone: identCheck.normalized }
         : identCheck.kind === "EMAIL"
           ? { email: identCheck.normalized }
-          : { staffId: { equals: identCheck.normalized, mode: "insensitive" as const } };
+          : {
+              staffId: {
+                equals: identCheck.normalized,
+                mode: "insensitive" as const,
+              },
+            };
 
     const user = await withDbRetry(() =>
       prisma.user.findFirst({
@@ -103,20 +158,12 @@ export async function POST(request: NextRequest) {
       Boolean(user) && isRoleAllowedForTab(user!.role, roleTab);
 
     if (!user || !passwordMatches || !roleMatchesTab) {
-      recordFailedAuthAttempt(rateKey);
-      await prisma.auditLog
-        .create({
-          data: {
-            actorId: null,
-            actorRole: "ANONYMOUS",
-            action: "LOGIN_FAILED",
-            targetType: "User",
-            targetId: identCheck.normalized,
-            ipAddress: clientIp,
-            metadata: { roleTab },
-          },
-        })
-        .catch(() => {});
+      await recordPersistentLoginFailure({
+        rateKey,
+        identifier: identCheck.normalized,
+        clientIp,
+        roleTab,
+      });
 
       return NextResponse.json({ error: GENERIC_AUTH_ERROR }, { status: 401 });
     }
@@ -126,9 +173,20 @@ export async function POST(request: NextRequest) {
     const rawOtp = generateNumericOtp();
     const codeHash = hashOtp(rawOtp);
     const expiresAt = new Date(Date.now() + OTP_TTL_SECONDS * 1000);
+    const shouldRehash = needsPasswordRehash(user.passwordHash);
+    const upgradedPasswordHash = shouldRehash
+      ? hashPassword(passCheck.value)
+      : undefined;
 
     const otpRow = await withDbRetry(() =>
       prisma.$transaction(async (tx) => {
+        if (upgradedPasswordHash) {
+          await tx.user.update({
+            where: { id: user.id },
+            data: { passwordHash: upgradedPasswordHash },
+          });
+        }
+
         await tx.otpCode.updateMany({
           where: { userId: user.id, used: false },
           data: { used: true },
@@ -161,7 +219,7 @@ export async function POST(request: NextRequest) {
             targetType: "OtpCode",
             targetId: createdOtp.id,
             ipAddress: clientIp,
-            metadata: { roleTab },
+            metadata: { roleTab, passwordRehashed: shouldRehash },
           },
         });
 

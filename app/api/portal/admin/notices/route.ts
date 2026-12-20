@@ -1,25 +1,36 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog } from "@/lib/prisma";
 import { TOP_ADMIN_ROLES } from "@/lib/auth/rbac-rules";
 import { requireApiPortalRoles } from "@/lib/portal/auth-guard";
+import {
+  assertAllowedFields,
+  parseSafeJsonBody,
+  verifySameOrigin,
+} from "@/lib/security/request-guard";
 import { validateNoticeCmsPayload } from "@/lib/validation/admin-provisioning";
 import { safeRevalidatePath, safeRevalidateTag } from "@/lib/cache/public-queries";
 
 export async function POST(request: NextRequest) {
+  const originCheck = verifySameOrigin(request);
+  if (!originCheck.ok) return originCheck.response;
+
   const auth = await requireApiPortalRoles(request, TOP_ADMIN_ROLES);
   if (!auth.ok) return auth.response;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json(
-      { ok: false, error: "অবৈধ JSON অনুরোধ।" },
-      { status: 400 }
-    );
-  }
+  const bodyCheck = await parseSafeJsonBody(request);
+  if (!bodyCheck.ok) return bodyCheck.response;
 
-  const parsed = validateNoticeCmsPayload(body);
+  const fieldsCheck = assertAllowedFields(bodyCheck.data, [
+    "titleBn",
+    "summaryBn",
+    "category",
+    "hijriDateLabel",
+    "pdfUrl",
+    "isPinned",
+  ]);
+  if (!fieldsCheck.ok) return fieldsCheck.response;
+
+  const parsed = validateNoticeCmsPayload(bodyCheck.data);
   if (!parsed.valid || !parsed.data) {
     return NextResponse.json(
       { ok: false, error: parsed.error ?? "নোটিশ তথ্য সঠিক নয়।" },
@@ -84,7 +95,7 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (err) {
-    console.error("[Notice CMS Create Error]:", err);
+    console.error("[Notice CMS Create Error]:", formatSafeDbErrorLog(err));
     return NextResponse.json(
       { ok: false, error: "নোটিশ প্রকাশ করা সম্ভব হয়নি।" },
       { status: 500 }

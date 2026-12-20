@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog } from "@/lib/prisma";
 import { generateVerificationHash } from "@/lib/crypto";
 import { isLiveGatewayConfigured } from "@/lib/payments/adapter";
+import {
+  assertAllowedFields,
+  parseSafeJsonBody,
+  verifySameOrigin,
+} from "@/lib/security/request-guard";
 import {
   normalizeBdPhone,
   normalizeDigits,
@@ -31,12 +36,39 @@ async function generateNextReceiptNo(attemptOffset: number): Promise<string> {
 }
 
 export async function POST(request: NextRequest) {
-  let body: Partial<DonationFormInput>;
-  try {
-    body = (await request.json()) as Partial<DonationFormInput>;
-  } catch {
+  const originCheck = verifySameOrigin(request);
+  if (!originCheck.ok) return originCheck.response;
+
+  const bodyCheck = await parseSafeJsonBody(request);
+  if (!bodyCheck.ok) return bodyCheck.response;
+
+  const fieldsCheck = assertAllowedFields(bodyCheck.data, [
+    "fundType",
+    "amountBdt",
+    "donorName",
+    "donorPhone",
+    "donorEmail",
+    "channel",
+    "smsReceiptSent",
+  ]);
+  if (!fieldsCheck.ok) return fieldsCheck.response;
+
+  const body = bodyCheck.data as Partial<DonationFormInput>;
+
+  if (
+    typeof body.amountBdt !== "number" &&
+    typeof body.amountBdt !== "string"
+  ) {
     return NextResponse.json(
-      { error: "অবৈধ অনুরোধ ফরম্যাট। (Invalid JSON payload)" },
+      { error: "সঠিক অনুদানের পরিমাণ (টাকায়) লিখুন।" },
+      { status: 400 }
+    );
+  }
+
+  const parsedAmount = Number(body.amountBdt);
+  if (!Number.isInteger(parsedAmount) || parsedAmount <= 0) {
+    return NextResponse.json(
+      { error: "অনুদানের পরিমাণ অবশ্যই একটি পূর্ণ ধনাত্মক সংখ্যা হতে হবে।" },
       { status: 400 }
     );
   }
@@ -137,7 +169,7 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
-    console.error("Donation initiate error:", error);
+    console.error("Donation initiate error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       {
         error:

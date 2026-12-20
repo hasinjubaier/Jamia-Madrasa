@@ -5,8 +5,11 @@ import {
   SESSION_COOKIE_NAME,
   verifySessionToken,
 } from "@/lib/auth/session-edge";
+import { verifySameOrigin } from "@/lib/security/request-guard";
 
 export async function POST(request: NextRequest) {
+  const originCheck = verifySameOrigin(request);
+  if (!originCheck.ok) return originCheck.response;
   const rawToken = request.cookies.get(SESSION_COOKIE_NAME)?.value;
   const session = await verifySessionToken(rawToken);
 

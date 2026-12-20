@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog } from "@/lib/prisma";
 import { TOP_ADMIN_ROLES } from "@/lib/auth/rbac-rules";
 import { requireApiPortalRoles } from "@/lib/portal/auth-guard";
+import {
+  assertAllowedFields,
+  parseSafeJsonBody,
+  verifySameOrigin,
+} from "@/lib/security/request-guard";
 import {
   resolveNoticeCategoryLabelBn,
   validateSafeEntityId,
@@ -13,6 +18,9 @@ export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const originCheck = verifySameOrigin(request);
+  if (!originCheck.ok) return originCheck.response;
+
   const auth = await requireApiPortalRoles(request, TOP_ADMIN_ROLES);
   if (!auth.ok) return auth.response;
 
@@ -25,24 +33,20 @@ export async function PATCH(
     );
   }
 
-  let rawBody: unknown;
-  try {
-    rawBody = await request.json();
-  } catch {
-    return NextResponse.json(
-      { ok: false, error: "অবৈধ JSON অনুরোধ।" },
-      { status: 400 }
-    );
-  }
+  const bodyCheck = await parseSafeJsonBody(request);
+  if (!bodyCheck.ok) return bodyCheck.response;
 
-  if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
-    return NextResponse.json(
-      { ok: false, error: "অবৈধ আপডেট ফরম্যাট।" },
-      { status: 400 }
-    );
-  }
+  const fieldsCheck = assertAllowedFields(bodyCheck.data, [
+    "isPinned",
+    "titleBn",
+    "summaryBn",
+    "category",
+    "pdfUrl",
+    "hijriDateLabel",
+  ]);
+  if (!fieldsCheck.ok) return fieldsCheck.response;
 
-  const rec = rawBody as Record<string, unknown>;
+  const rec = bodyCheck.data;
   const existing = await prisma.notice.findUnique({ where: { id: noticeId } });
   if (!existing) {
     return NextResponse.json(
@@ -167,7 +171,7 @@ export async function PATCH(
       messageBn: "নোটিশের তথ্য সফলভাবে হালনাগাদ হয়েছে।",
     });
   } catch (err) {
-    console.error("[Notice CMS Update Error]:", err);
+    console.error("[Notice CMS Update Error]:", formatSafeDbErrorLog(err));
     return NextResponse.json(
       { ok: false, error: "নোটিশ আপডেট করা সম্ভব হয়নি।" },
       { status: 500 }
@@ -179,6 +183,9 @@ export async function DELETE(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const originCheck = verifySameOrigin(request);
+  if (!originCheck.ok) return originCheck.response;
+
   const auth = await requireApiPortalRoles(request, TOP_ADMIN_ROLES);
   if (!auth.ok) return auth.response;
 
@@ -231,7 +238,7 @@ export async function DELETE(
       messageBn: "নোটিশটি স্থায়ীভাবে অপসারণ করা হয়েছে।",
     });
   } catch (err) {
-    console.error("[Notice CMS Delete Error]:", err);
+    console.error("[Notice CMS Delete Error]:", formatSafeDbErrorLog(err));
     return NextResponse.json(
       { ok: false, error: "নোটিশ অপসারণ করা সম্ভব হয়নি।" },
       { status: 500 }

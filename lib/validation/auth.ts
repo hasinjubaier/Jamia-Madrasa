@@ -73,7 +73,8 @@ export function validateAuthIdentifier(raw: string): {
 
   if (
     !cleaned ||
-    cleaned.length > 120 ||
+    cleaned.length < 3 ||
+    cleaned.length > 100 ||
     orig.includes("\x00") ||
     DANGEROUS_AUTH_INPUT_REGEX.test(cleaned)
   ) {

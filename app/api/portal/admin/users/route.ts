@@ -1,8 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog } from "@/lib/prisma";
 import { getRolePolicyMeta, TOP_ADMIN_ROLES } from "@/lib/auth/rbac-rules";
 import { hashPassword } from "@/lib/auth/password";
 import { requireApiPortalRoles } from "@/lib/portal/auth-guard";
+import {
+  assertAllowedFields,
+  parseSafeJsonBody,
+  verifySameOrigin,
+} from "@/lib/security/request-guard";
 import { validateProvisionUserPayload } from "@/lib/validation/admin-provisioning";
 import { maskPhonePublic } from "@/lib/validation/donation";
 
@@ -78,7 +83,7 @@ export async function GET(request: NextRequest) {
       { status: 200 }
     );
   } catch (error) {
-    console.error("Admin list users error:", error);
+    console.error("Admin list users error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       { error: "ব্যবহারকারী তালিকা লোড করতে সমস্যা হয়েছে।" },
       { status: 500 }
@@ -87,20 +92,27 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const originCheck = verifySameOrigin(request);
+  if (!originCheck.ok) return originCheck.response;
+
   const auth = await requireApiPortalRoles(request, TOP_ADMIN_ROLES);
   if (!auth.ok) return auth.response;
 
-  let rawBody: unknown;
-  try {
-    rawBody = await request.json();
-  } catch {
-    return NextResponse.json(
-      { error: "অবৈধ অনুরোধ ফরম্যাট। (Invalid JSON payload)" },
-      { status: 400 }
-    );
-  }
+  const bodyCheck = await parseSafeJsonBody(request);
+  if (!bodyCheck.ok) return bodyCheck.response;
 
-  const parsed = validateProvisionUserPayload(rawBody);
+  const fieldsCheck = assertAllowedFields(bodyCheck.data, [
+    "role",
+    "name",
+    "phone",
+    "staffId",
+    "email",
+    "password",
+    "linkedStudentId",
+  ]);
+  if (!fieldsCheck.ok) return fieldsCheck.response;
+
+  const parsed = validateProvisionUserPayload(bodyCheck.data);
   if (!parsed.valid || !parsed.data) {
     return NextResponse.json(
       { error: parsed.error ?? "অবৈধ ব্যবহারকারী তথ্য।" },
@@ -224,7 +236,7 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
-    console.error("Provision user error:", error);
+    console.error("Provision user error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       { error: "নতুন অ্যাকাউন্ট তৈরিতে সার্ভার ত্রুটি হয়েছে।" },
       { status: 500 }

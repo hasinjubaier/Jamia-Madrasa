@@ -1,23 +1,68 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma, { formatSafeDbErrorLog, withDbRetry } from "@/lib/prisma";
 import { evaluateOtpState, OTP_MAX_ATTEMPTS } from "@/lib/auth/otp";
-import { hashPassword } from "@/lib/auth/password";
-import { checkAndRecordRequestRateLimit } from "@/lib/auth/rate-limit";
+import { hashPassword, PASSWORD_MAX_LENGTH } from "@/lib/auth/password";
+import {
+  AUTH_RATE_LIMIT_WINDOW_MS,
+  checkPersistentOtpGuard,
+  clearFailedAuthAttempts,
+  recordFailedAuthAttempt,
+} from "@/lib/auth/rate-limit";
 import { verifyActivationToken } from "@/lib/auth/session-edge";
+import {
+  assertAllowedFields,
+  getSafeClientIp,
+  parseSafeJsonBody,
+  verifySameOrigin,
+} from "@/lib/security/request-guard";
 import { validateGuardianActivationConfirmPayload } from "@/lib/validation/admin-provisioning";
 
 const INVALID_ACTIVATION_OTP_ERROR =
   "ওটিপি কোডটি সঠিক নয় অথবা মেয়াদোত্তীর্ণ হয়েছে। (Invalid or expired activation OTP)";
 
 export async function POST(request: NextRequest) {
-  const clientIp =
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  const originCheck = verifySameOrigin(request);
+  if (!originCheck.ok) return originCheck.response;
 
-  const throttle = checkAndRecordRequestRateLimit(
-    `activate-conf:${clientIp}`,
-    15,
-    60_000
-  );
+  const bodyCheck = await parseSafeJsonBody(request);
+  if (!bodyCheck.ok) return bodyCheck.response;
+
+  const fieldsCheck = assertAllowedFields(bodyCheck.data, [
+    "activationToken",
+    "otp",
+    "newPassword",
+    "confirmPassword",
+  ]);
+  if (!fieldsCheck.ok) return fieldsCheck.response;
+
+  const rawRec = bodyCheck.data;
+  if (
+    typeof rawRec.activationToken === "string" &&
+    rawRec.activationToken.length > 2048
+  ) {
+    return NextResponse.json(
+      { error: INVALID_ACTIVATION_OTP_ERROR },
+      { status: 400 }
+    );
+  }
+  if (
+    (typeof rawRec.newPassword === "string" &&
+      rawRec.newPassword.length > PASSWORD_MAX_LENGTH) ||
+    (typeof rawRec.confirmPassword === "string" &&
+      rawRec.confirmPassword.length > PASSWORD_MAX_LENGTH) ||
+    (typeof rawRec.otp === "string" && rawRec.otp.length > 32)
+  ) {
+    return NextResponse.json(
+      { error: "পাসওয়ার্ড বা ওটিপি দৈর্ঘ্য অনুমোদিত সীমা অতিক্রম করেছে।" },
+      { status: 400 }
+    );
+  }
+
+  const clientIp = getSafeClientIp(request);
+  const throttle = await checkPersistentOtpGuard({
+    kind: "ACTIVATE_CONFIRM",
+    clientIp,
+  });
   if (!throttle.allowed) {
     return NextResponse.json(
       { error: "অতিরিক্ত ওটিপি প্রচেষ্টা। কিছুক্ষণ পর আবার চেষ্টা করুন।" },
@@ -28,17 +73,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let rawBody: unknown;
-  try {
-    rawBody = await request.json();
-  } catch {
-    return NextResponse.json(
-      { error: "অবৈধ অনুরোধ ফরম্যাট। (Invalid JSON payload)" },
-      { status: 400 }
-    );
-  }
-
-  const parsed = validateGuardianActivationConfirmPayload(rawBody);
+  const parsed = validateGuardianActivationConfirmPayload(bodyCheck.data);
   if (!parsed.valid || !parsed.data) {
     return NextResponse.json(
       { error: parsed.error ?? INVALID_ACTIVATION_OTP_ERROR },
@@ -104,6 +139,11 @@ export async function POST(request: NextRequest) {
 
     if (!evaluation.valid) {
       if (evaluation.reason === "MISMATCH" || evaluation.reason === "LOCKED_OUT") {
+        const ipFailures = recordFailedAuthAttempt(
+          `otp-fail:${clientIp}`,
+          AUTH_RATE_LIMIT_WINDOW_MS
+        );
+
         await withDbRetry(() =>
           prisma.auditLog.create({
             data: {
@@ -124,6 +164,13 @@ export async function POST(request: NextRequest) {
               where: { id: otpRow.id },
               data: { used: true },
             })
+          );
+        }
+
+        if (ipFailures >= 6) {
+          return NextResponse.json(
+            { error: "অতিরিক্ত ওটিপি প্রচেষ্টা। কিছুক্ষণ পর আবার চেষ্টা করুন।" },
+            { status: 429, headers: { "Retry-After": "900" } }
           );
         }
       }
@@ -185,6 +232,8 @@ export async function POST(request: NextRequest) {
         { status: 401 }
       );
     }
+
+    clearFailedAuthAttempts(`otp-fail:${clientIp}`);
 
     return NextResponse.json(
       {

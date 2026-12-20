@@ -10,13 +10,9 @@ import {
   ResidentialType,
   Role,
 } from "@prisma/client";
-import { createHash, scryptSync } from "node:crypto";
+import { createHash } from "node:crypto";
+import { hashPassword } from "../lib/auth/password";
 import prisma from "../lib/prisma";
-
-function hashPassword(plain: string, salt: string): string {
-  const derived = scryptSync(plain, salt, 32).toString("hex");
-  return `scrypt$${salt}$${derived}`;
-}
 
 function sha256(value: string): string {
   return createHash("sha256").update(value).digest("hex");

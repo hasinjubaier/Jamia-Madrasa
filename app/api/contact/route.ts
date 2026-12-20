@@ -1,6 +1,11 @@
 import { randomInt } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog } from "@/lib/prisma";
+import {
+  assertAllowedFields,
+  parseSafeJsonBody,
+  verifySameOrigin,
+} from "@/lib/security/request-guard";
 import { validateContactInquiry } from "@/lib/validation/contact";
 
 const RATE_WINDOW_MS = 60_000;
@@ -21,17 +26,24 @@ function isRateLimited(key: string): boolean {
 }
 
 export async function POST(request: NextRequest) {
-  let rawBody: unknown;
-  try {
-    rawBody = await request.json();
-  } catch {
-    return NextResponse.json(
-      { error: "অবৈধ অনুরোধ ফরম্যাট। (Invalid JSON payload)" },
-      { status: 400 }
-    );
-  }
+  const originCheck = verifySameOrigin(request);
+  if (!originCheck.ok) return originCheck.response;
 
-  const record = (rawBody ?? {}) as Record<string, unknown>;
+  const bodyCheck = await parseSafeJsonBody(request);
+  if (!bodyCheck.ok) return bodyCheck.response;
+
+  const fieldsCheck = assertAllowedFields(bodyCheck.data, [
+    "name",
+    "phone",
+    "email",
+    "department",
+    "message",
+    "website",
+    "companyUrl",
+  ]);
+  if (!fieldsCheck.ok) return fieldsCheck.response;
+
+  const record = bodyCheck.data;
   const validation = validateContactInquiry({
     name: typeof record.name === "string" ? record.name : "",
     phone: typeof record.phone === "string" ? record.phone : "",
@@ -130,7 +142,7 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
-    console.error("Contact inquiry submission error:", error);
+    console.error("Contact inquiry submission error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       {
         error:

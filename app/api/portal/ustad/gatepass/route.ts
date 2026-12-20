@@ -1,26 +1,35 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog } from "@/lib/prisma";
 import {
   ACADEMIC_OPS_ROLES,
   requireApiPortalRoles,
 } from "@/lib/portal/auth-guard";
+import {
+  assertAllowedFields,
+  parseSafeJsonBody,
+  verifySameOrigin,
+} from "@/lib/security/request-guard";
 import { validateGatepassRequestPayload } from "@/lib/validation/portal-ops";
 
 export async function POST(request: NextRequest) {
+  const originCheck = verifySameOrigin(request);
+  if (!originCheck.ok) return originCheck.response;
+
   const auth = await requireApiPortalRoles(request, ACADEMIC_OPS_ROLES);
   if (!auth.ok) return auth.response;
 
-  let rawBody: unknown;
-  try {
-    rawBody = await request.json();
-  } catch {
-    return NextResponse.json(
-      { error: "অবৈধ অনুরোধ ফরম্যাট। (Invalid JSON payload)" },
-      { status: 400 }
-    );
-  }
+  const bodyCheck = await parseSafeJsonBody(request);
+  if (!bodyCheck.ok) return bodyCheck.response;
 
-  const parsed = validateGatepassRequestPayload(rawBody);
+  const fieldsCheck = assertAllowedFields(bodyCheck.data, [
+    "studentId",
+    "leaveDays",
+    "reason",
+    "pickupPersonName",
+  ]);
+  if (!fieldsCheck.ok) return fieldsCheck.response;
+
+  const parsed = validateGatepassRequestPayload(bodyCheck.data);
   if (!parsed.valid || !parsed.data) {
     return NextResponse.json(
       { error: parsed.error ?? "সঠিক গেটপাস সুপারিশ তথ্য দিন।" },
@@ -83,7 +92,7 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
-    console.error("Ustad gatepass create error:", error);
+    console.error("Ustad gatepass create error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       { error: "গেটপাস সুপারিশ সংরক্ষণে সমস্যা হয়েছে।" },
       { status: 500 }

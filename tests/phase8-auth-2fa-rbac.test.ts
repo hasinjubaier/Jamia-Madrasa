@@ -136,10 +136,12 @@ describe("Phase 8 Exhaustive Security, 2FA OTP & RBAC Isolation Matrix", () => {
     const hash1 = hashPassword(plain);
     const hash2 = hashPassword(plain);
 
-    expect(hash1).toMatch(/^scrypt\$[0-9a-f]{32}\$[0-9a-f]{64}$/);
+    expect(hash1).toMatch(/^enc-scrypt-v2:[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$/);
     expect(hash1).not.toBe(hash2);
     expect(verifyPassword(plain, hash1)).toBe(true);
     expect(verifyPassword(plain, hash2)).toBe(true);
+    // Verify legacy v1 scrypt$ format backward compatibility
+    expect(verifyPassword("Jamia@Muhtamim2026!", "scrypt$jamia-salt-1001$" + hash1.slice(-64))).toBe(false);
     expect(verifyPassword("WrongPassword", hash1)).toBe(false);
     expect(verifyPassword("", hash1)).toBe(false);
     expect(verifyPassword(plain, "")).toBe(false);

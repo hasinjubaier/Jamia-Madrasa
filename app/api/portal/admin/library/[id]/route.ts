@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog } from "@/lib/prisma";
 import { TOP_ADMIN_ROLES } from "@/lib/auth/rbac-rules";
 import { requireApiPortalRoles } from "@/lib/portal/auth-guard";
+import { verifySameOrigin } from "@/lib/security/request-guard";
 import { validateSafeEntityId } from "@/lib/validation/admin-provisioning";
 import { safeRevalidatePath } from "@/lib/cache/public-queries";
 
@@ -9,6 +10,9 @@ export async function DELETE(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const originCheck = verifySameOrigin(request);
+  if (!originCheck.ok) return originCheck.response;
+
   const auth = await requireApiPortalRoles(request, TOP_ADMIN_ROLES);
   if (!auth.ok) return auth.response;
 
@@ -62,7 +66,7 @@ export async function DELETE(
       messageBn: "ডিজিটাল লাইব্রেরি আইটেমটি অপসারণ করা হয়েছে।",
     });
   } catch (err) {
-    console.error("[Library CMS Delete Error]:", err);
+    console.error("[Library CMS Delete Error]:", formatSafeDbErrorLog(err));
     return NextResponse.json(
       { ok: false, error: "লাইব্রেরি আইটেম অপসারণ করা যায়নি।" },
       { status: 500 }

@@ -1,11 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog } from "@/lib/prisma";
 import { toBanglaDigits } from "@/lib/hijri";
 import {
   ACADEMIC_OPS_ROLES,
   requireApiPortalRoles,
 } from "@/lib/portal/auth-guard";
 import { evaluateGatepassDecision } from "@/lib/portal/gatepass-workflow";
+import {
+  assertAllowedFields,
+  parseSafeJsonBody,
+  verifySameOrigin,
+} from "@/lib/security/request-guard";
 import {
   validateGatepassDecisionPayload,
   validateSafeEntityId,
@@ -15,6 +20,9 @@ export async function POST(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const originCheck = verifySameOrigin(request);
+  if (!originCheck.ok) return originCheck.response;
+
   const auth = await requireApiPortalRoles(request, ACADEMIC_OPS_ROLES);
   if (!auth.ok) return auth.response;
 
@@ -27,17 +35,16 @@ export async function POST(
     );
   }
 
-  let rawBody: unknown;
-  try {
-    rawBody = await request.json();
-  } catch {
-    return NextResponse.json(
-      { error: "অবৈধ অনুরোধ ফরম্যাট। (Invalid JSON payload)" },
-      { status: 400 }
-    );
-  }
+  const bodyCheck = await parseSafeJsonBody(request);
+  if (!bodyCheck.ok) return bodyCheck.response;
 
-  const parsed = validateGatepassDecisionPayload(rawBody);
+  const fieldsCheck = assertAllowedFields(bodyCheck.data, [
+    "action",
+    "remark",
+  ]);
+  if (!fieldsCheck.ok) return fieldsCheck.response;
+
+  const parsed = validateGatepassDecisionPayload(bodyCheck.data);
   if (!parsed.valid || !parsed.data) {
     return NextResponse.json(
       { error: parsed.error ?? "অবৈধ সিদ্ধান্ত অনুরোধ।" },
@@ -177,7 +184,7 @@ export async function POST(
       { status: 200 }
     );
   } catch (error) {
-    console.error("Gatepass decision error:", error);
+    console.error("Gatepass decision error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       { error: "গেটপাস সিদ্ধান্ত প্রক্রিয়ায় সমস্যা হয়েছে।" },
       { status: 500 }

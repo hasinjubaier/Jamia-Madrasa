@@ -1,8 +1,13 @@
 import { randomInt } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog } from "@/lib/prisma";
 import { getBilingualHijriDate } from "@/lib/hijri";
 import { serializeForTracker } from "@/lib/darul-ifta/serializer";
+import {
+  assertAllowedFields,
+  parseSafeJsonBody,
+  verifySameOrigin,
+} from "@/lib/security/request-guard";
 import { validateAskFatwaInput } from "@/lib/validation/darul-ifta";
 
 function generateTrackingCode(isTestSubmission = false): string {
@@ -16,17 +21,22 @@ function generateDraftFatwaNumber(isTestSubmission = false): string {
 }
 
 export async function POST(request: NextRequest) {
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json(
-      { error: "অবৈধ অনুরোধ ফরম্যাট। (Invalid JSON payload)" },
-      { status: 400 }
-    );
-  }
+  const originCheck = verifySameOrigin(request);
+  if (!originCheck.ok) return originCheck.response;
 
-  const record = (body ?? {}) as Record<string, unknown>;
+  const bodyCheck = await parseSafeJsonBody(request);
+  if (!bodyCheck.ok) return bodyCheck.response;
+
+  const fieldsCheck = assertAllowedFields(bodyCheck.data, [
+    "category",
+    "askerName",
+    "askerPhone",
+    "questionTitleBn",
+    "questionBodyBn",
+  ]);
+  if (!fieldsCheck.ok) return fieldsCheck.response;
+
+  const record = bodyCheck.data;
   const validation = validateAskFatwaInput({
     category: typeof record.category === "string" ? record.category : "",
     askerName: typeof record.askerName === "string" ? record.askerName : null,
@@ -129,7 +139,7 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   } catch (error) {
-    console.error("Darul Ifta ask submission error:", error);
+    console.error("Darul Ifta ask submission error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       {
         error:

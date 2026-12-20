@@ -1,8 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog } from "@/lib/prisma";
 import { safeRevalidateTag } from "@/lib/cache/public-queries";
 import { requireApiPortalRoles } from "@/lib/portal/auth-guard";
 import { evaluateFatwaWorkflowTransition } from "@/lib/portal/fatwa-workflow";
+import {
+  assertAllowedFields,
+  parseSafeJsonBody,
+  verifySameOrigin,
+} from "@/lib/security/request-guard";
 import { validateFatwaReviewPayload } from "@/lib/validation/mufti-workbench";
 import { validateSafeEntityId } from "@/lib/validation/portal-ops";
 
@@ -10,6 +15,9 @@ export async function POST(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const originCheck = verifySameOrigin(request);
+  if (!originCheck.ok) return originCheck.response;
+
   // Strictly CHIEF_MUFTI ONLY may request revision or apply official seal
   const auth = await requireApiPortalRoles(request, ["CHIEF_MUFTI"]);
   if (!auth.ok) return auth.response;
@@ -20,17 +28,18 @@ export async function POST(
     return NextResponse.json({ error: "Fatwa not found" }, { status: 404 });
   }
 
-  let rawBody: unknown;
-  try {
-    rawBody = await request.json();
-  } catch {
-    return NextResponse.json(
-      { error: "অবৈধ অনুরোধ ফরম্যাট। (Invalid JSON payload)" },
-      { status: 400 }
-    );
-  }
+  const bodyCheck = await parseSafeJsonBody(request, { maxBytes: 64 * 1024 });
+  if (!bodyCheck.ok) return bodyCheck.response;
 
-  const parsed = validateFatwaReviewPayload(rawBody);
+  const fieldsCheck = assertAllowedFields(bodyCheck.data, [
+    "action",
+    "answerBodyBn",
+    "arabicHawalaRtl",
+    "revisionNote",
+  ]);
+  if (!fieldsCheck.ok) return fieldsCheck.response;
+
+  const parsed = validateFatwaReviewPayload(bodyCheck.data);
   if (!parsed.valid || !parsed.data) {
     return NextResponse.json(
       { error: parsed.error ?? "অবৈধ পর্যালোচনা তথ্য।" },
@@ -175,7 +184,7 @@ export async function POST(
       { status: 200 }
     );
   } catch (error) {
-    console.error("Fatwa review error:", error);
+    console.error("Fatwa review error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       { error: "ফতোয়া পর্যালোচনায় সার্ভার ত্রুটি হয়েছে।" },
       { status: 500 }

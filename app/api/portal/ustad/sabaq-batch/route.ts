@@ -1,28 +1,36 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog } from "@/lib/prisma";
 import { toBanglaDigits } from "@/lib/hijri";
 import { safeRevalidateTag } from "@/lib/cache/public-queries";
 import {
   ACADEMIC_OPS_ROLES,
   requireApiPortalRoles,
 } from "@/lib/portal/auth-guard";
+import {
+  assertAllowedFields,
+  parseSafeJsonBody,
+  verifySameOrigin,
+} from "@/lib/security/request-guard";
 import { validateSabaqBatchPayload } from "@/lib/validation/portal-ops";
 
 export async function POST(request: NextRequest) {
+  const originCheck = verifySameOrigin(request);
+  if (!originCheck.ok) return originCheck.response;
+
   const auth = await requireApiPortalRoles(request, ACADEMIC_OPS_ROLES);
   if (!auth.ok) return auth.response;
 
-  let rawBody: unknown;
-  try {
-    rawBody = await request.json();
-  } catch {
-    return NextResponse.json(
-      { error: "অবৈধ অনুরোধ ফরম্যাট। (Invalid JSON payload)" },
-      { status: 400 }
-    );
-  }
+  const bodyCheck = await parseSafeJsonBody(request, { maxBytes: 64 * 1024 });
+  if (!bodyCheck.ok) return bodyCheck.response;
 
-  const parsed = validateSabaqBatchPayload(rawBody);
+  const fieldsCheck = assertAllowedFields(bodyCheck.data, [
+    "entries",
+    "sendGuardianSms",
+    "logDate",
+  ]);
+  if (!fieldsCheck.ok) return fieldsCheck.response;
+
+  const parsed = validateSabaqBatchPayload(bodyCheck.data);
   if (!parsed.valid || !parsed.data) {
     return NextResponse.json(
       { error: parsed.error ?? "অবৈধ সবক ব্যাচ তথ্য।" },
@@ -135,7 +143,7 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
-    console.error("Sabaq batch save error:", error);
+    console.error("Sabaq batch save error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       { error: "দৈনিক সবক ব্যাচ সংরক্ষণে সার্ভার ত্রুটি হয়েছে।" },
       { status: 500 }

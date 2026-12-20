@@ -1,10 +1,15 @@
 import { randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog } from "@/lib/prisma";
 import { hashPassword } from "@/lib/auth/password";
 import { TOP_ADMIN_ROLES } from "@/lib/auth/rbac-rules";
 import { safeRevalidateTag } from "@/lib/cache/public-queries";
 import { requireApiPortalRoles } from "@/lib/portal/auth-guard";
+import {
+  assertAllowedFields,
+  parseSafeJsonBody,
+  verifySameOrigin,
+} from "@/lib/security/request-guard";
 import { normalizeBdPhone, normalizeDigits } from "@/lib/validation/admission";
 import { validateAdmissionDecisionPayload } from "@/lib/validation/admin-provisioning";
 import { validateSafeEntityId } from "@/lib/validation/portal-ops";
@@ -13,6 +18,9 @@ export async function POST(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const originCheck = verifySameOrigin(request);
+  if (!originCheck.ok) return originCheck.response;
+
   const auth = await requireApiPortalRoles(request, TOP_ADMIN_ROLES);
   if (!auth.ok) return auth.response;
 
@@ -25,17 +33,16 @@ export async function POST(
     );
   }
 
-  let rawBody: unknown;
-  try {
-    rawBody = await request.json();
-  } catch {
-    return NextResponse.json(
-      { error: "অবৈধ অনুরোধ ফরম্যাট। (Invalid JSON payload)" },
-      { status: 400 }
-    );
-  }
+  const bodyCheck = await parseSafeJsonBody(request);
+  if (!bodyCheck.ok) return bodyCheck.response;
 
-  const parsed = validateAdmissionDecisionPayload(rawBody);
+  const fieldsCheck = assertAllowedFields(bodyCheck.data, [
+    "decision",
+    "remark",
+  ]);
+  if (!fieldsCheck.ok) return fieldsCheck.response;
+
+  const parsed = validateAdmissionDecisionPayload(bodyCheck.data);
   if (!parsed.valid || !parsed.data) {
     return NextResponse.json(
       { error: parsed.error ?? "অবৈধ সিদ্ধান্ত তথ্য।" },
@@ -235,7 +242,7 @@ export async function POST(
       { status: 200 }
     );
   } catch (error) {
-    console.error("Admission decision error:", error);
+    console.error("Admission decision error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       { error: "ভর্তি অনুমোদন প্রক্রিয়ায় সার্ভার ত্রুটি হয়েছে।" },
       { status: 500 }

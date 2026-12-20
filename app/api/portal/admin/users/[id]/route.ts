@@ -1,8 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog } from "@/lib/prisma";
 import { hashPassword } from "@/lib/auth/password";
 import { TOP_ADMIN_ROLES } from "@/lib/auth/rbac-rules";
 import { requireApiPortalRoles } from "@/lib/portal/auth-guard";
+import {
+  assertAllowedFields,
+  parseSafeJsonBody,
+  verifySameOrigin,
+} from "@/lib/security/request-guard";
 import {
   checkAdminSelfLockoutGuard,
   validateUserUpdatePayload,
@@ -14,6 +19,9 @@ export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const originCheck = verifySameOrigin(request);
+  if (!originCheck.ok) return originCheck.response;
+
   const auth = await requireApiPortalRoles(request, TOP_ADMIN_ROLES);
   if (!auth.ok) return auth.response;
 
@@ -23,17 +31,17 @@ export async function PATCH(
     return NextResponse.json({ error: "User not found" }, { status: 404 });
   }
 
-  let rawBody: unknown;
-  try {
-    rawBody = await request.json();
-  } catch {
-    return NextResponse.json(
-      { error: "অবৈধ অনুরোধ ফরম্যাট। (Invalid JSON payload)" },
-      { status: 400 }
-    );
-  }
+  const bodyCheck = await parseSafeJsonBody(request);
+  if (!bodyCheck.ok) return bodyCheck.response;
 
-  const parsed = validateUserUpdatePayload(rawBody);
+  const fieldsCheck = assertAllowedFields(bodyCheck.data, [
+    "isActive",
+    "linkedStudentId",
+    "resetPassword",
+  ]);
+  if (!fieldsCheck.ok) return fieldsCheck.response;
+
+  const parsed = validateUserUpdatePayload(bodyCheck.data);
   if (!parsed.valid || !parsed.data) {
     return NextResponse.json(
       { error: parsed.error ?? "অবৈধ আপডেট তথ্য।" },
@@ -151,7 +159,7 @@ export async function PATCH(
       { status: 200 }
     );
   } catch (error) {
-    console.error("Update user error:", error);
+    console.error("Update user error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       { error: "অ্যাকাউন্ট আপডেট করতে সার্ভার ত্রুটি হয়েছে।" },
       { status: 500 }

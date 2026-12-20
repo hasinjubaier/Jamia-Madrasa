@@ -7,9 +7,17 @@ import {
   type WebhookPayload,
 } from "@/lib/payments/adapter";
 import { processSignedWebhook } from "@/lib/payments/webhook-processor";
+import {
+  assertAllowedFields,
+  parseSafeJsonBody,
+  verifySameOrigin,
+} from "@/lib/security/request-guard";
 import type { OnlinePaymentChannel } from "@/lib/validation/donation";
 
 export async function POST(request: NextRequest) {
+  const originCheck = verifySameOrigin(request);
+  if (!originCheck.ok) return originCheck.response;
+
   if (isLiveGatewayConfigured() && process.env.NODE_ENV === "production") {
     return NextResponse.json(
       { error: "Sandbox payment simulator is disabled in live mode" },
@@ -17,15 +25,19 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let body: { receiptNo?: string; outcome?: "SUCCESS" | "FAILED" };
-  try {
-    body = (await request.json()) as {
-      receiptNo?: string;
-      outcome?: "SUCCESS" | "FAILED";
-    };
-  } catch {
-    return NextResponse.json({ error: "Invalid request" }, { status: 400 });
-  }
+  const bodyCheck = await parseSafeJsonBody(request);
+  if (!bodyCheck.ok) return bodyCheck.response;
+
+  const fieldsCheck = assertAllowedFields(bodyCheck.data, [
+    "receiptNo",
+    "outcome",
+  ]);
+  if (!fieldsCheck.ok) return fieldsCheck.response;
+
+  const body = bodyCheck.data as {
+    receiptNo?: string;
+    outcome?: "SUCCESS" | "FAILED";
+  };
 
   if (!body.receiptNo?.trim()) {
     return NextResponse.json(

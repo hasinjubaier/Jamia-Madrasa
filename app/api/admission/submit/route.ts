@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog } from "@/lib/prisma";
 import { encryptPii, generateVerificationHash } from "@/lib/crypto";
+import {
+  ADMISSION_MAX_JSON_BYTES,
+  assertAllowedFields,
+  parseSafeJsonBody,
+  verifySameOrigin,
+} from "@/lib/security/request-guard";
 import {
   normalizeBdPhone,
   normalizeDigits,
@@ -53,15 +59,34 @@ async function generateNextRollNumber(attemptOffset: number): Promise<string> {
 }
 
 export async function POST(request: NextRequest) {
-  let body: Partial<AdmissionFormInput>;
-  try {
-    body = (await request.json()) as Partial<AdmissionFormInput>;
-  } catch {
-    return NextResponse.json(
-      { error: "অবৈধ অনুরোধ ফরম্যাট। (Invalid JSON payload)" },
-      { status: 400 }
-    );
-  }
+  const originCheck = verifySameOrigin(request);
+  if (!originCheck.ok) return originCheck.response;
+
+  const bodyCheck = await parseSafeJsonBody(request, {
+    maxBytes: ADMISSION_MAX_JSON_BYTES,
+  });
+  if (!bodyCheck.ok) return bodyCheck.response;
+
+  const fieldsCheck = assertAllowedFields(bodyCheck.data, [
+    "studentNameBn",
+    "studentNameEn",
+    "dateOfBirth",
+    "birthRegOrNid",
+    "departmentId",
+    "departmentSlug",
+    "residentialType",
+    "previousMadrasa",
+    "photoDataUrl",
+    "guardianName",
+    "guardianRelation",
+    "guardianPhone",
+    "presentAddress",
+    "emergencyContact",
+    "agreedToRules",
+  ]);
+  if (!fieldsCheck.ok) return fieldsCheck.response;
+
+  const body = bodyCheck.data as Partial<AdmissionFormInput>;
 
   const errors = validateAllAdmissionFields(body);
   if (Object.keys(errors).length > 0) {
@@ -185,7 +210,7 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
-    console.error("Admission submit error:", error);
+    console.error("Admission submit error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       {
         error:

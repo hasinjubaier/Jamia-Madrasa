@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog, withDbRetry } from "@/lib/prisma";
 import type { SchemaRole } from "@/lib/auth/rbac-rules";
 import {
   SESSION_COOKIE_NAME,
@@ -51,16 +51,18 @@ export async function requireApiPortalRoles(
   }
 
   try {
-    const dbUser = await prisma.user.findUnique({
-      where: { id: payload.userId },
-      select: {
-        id: true,
-        name: true,
-        phone: true,
-        role: true,
-        isActive: true,
-      },
-    });
+    const dbUser = await withDbRetry(() =>
+      prisma.user.findUnique({
+        where: { id: payload.userId },
+        select: {
+          id: true,
+          name: true,
+          phone: true,
+          role: true,
+          isActive: true,
+        },
+      })
+    );
 
     if (!dbUser || !dbUser.isActive) {
       return {
@@ -96,7 +98,7 @@ export async function requireApiPortalRoles(
       },
     };
   } catch (error) {
-    console.error("Portal API auth check error:", error);
+    console.error("Portal API auth check error:", formatSafeDbErrorLog(error));
     return {
       ok: false,
       response: NextResponse.json(

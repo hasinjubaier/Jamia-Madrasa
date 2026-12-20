@@ -8,25 +8,54 @@ import {
   OTP_RESEND_COOLDOWN_SECONDS,
   OTP_TTL_SECONDS,
 } from "@/lib/auth/otp";
+import { checkPersistentOtpGuard } from "@/lib/auth/rate-limit";
 import { signChallengeToken, verifyChallengeToken } from "@/lib/auth/session-edge";
+import {
+  assertAllowedFields,
+  getSafeClientIp,
+  parseSafeJsonBody,
+  verifySameOrigin,
+} from "@/lib/security/request-guard";
 import { maskPhonePublic } from "@/lib/validation/donation";
 
 export async function POST(request: NextRequest) {
-  let rawBody: unknown;
-  try {
-    rawBody = await request.json();
-  } catch {
+  const originCheck = verifySameOrigin(request);
+  if (!originCheck.ok) return originCheck.response;
+
+  const bodyCheck = await parseSafeJsonBody(request);
+  if (!bodyCheck.ok) return bodyCheck.response;
+
+  const fieldsCheck = assertAllowedFields(bodyCheck.data, ["challengeToken"]);
+  if (!fieldsCheck.ok) return fieldsCheck.response;
+
+  const rawChallenge =
+    typeof bodyCheck.data.challengeToken === "string"
+      ? bodyCheck.data.challengeToken
+      : "";
+
+  if (!rawChallenge || rawChallenge.length > 2048) {
     return NextResponse.json(
-      { error: "অবৈধ অনুরোধ ফরম্যাট।" },
-      { status: 400 }
+      { error: "সেশন মেয়াদোত্তীর্ণ হয়েছে। পুনরায় পাসওয়ার্ড দিয়ে লগইন করুন।" },
+      { status: 401 }
     );
   }
 
-  const record = (rawBody ?? {}) as Record<string, unknown>;
-  const rawChallenge =
-    typeof record.challengeToken === "string" ? record.challengeToken : "";
-  const challenge = await verifyChallengeToken(rawChallenge);
+  const clientIp = getSafeClientIp(request);
+  const guard = await checkPersistentOtpGuard({
+    kind: "OTP_RESEND",
+    clientIp,
+  });
+  if (!guard.allowed) {
+    return NextResponse.json(
+      { error: "অতিরিক্ত ওটিপি অনুরোধ। কিছুক্ষণ পর আবার চেষ্টা করুন।" },
+      {
+        status: 429,
+        headers: { "Retry-After": String(guard.retryAfterSeconds) },
+      }
+    );
+  }
 
+  const challenge = await verifyChallengeToken(rawChallenge);
   if (!challenge) {
     return NextResponse.json(
       { error: "সেশন মেয়াদোত্তীর্ণ হয়েছে। পুনরায় পাসওয়ার্ড দিয়ে লগইন করুন।" },
@@ -96,6 +125,18 @@ export async function POST(request: NextRequest) {
             category: "LOGIN_OTP",
             message: `জামিয়া মাদ্রাসা নতুন ওটিপি কোড: ${rawOtp} (মেয়াদ ৫ মিনিট)।`,
             status: "DELIVERED",
+          },
+        });
+
+        await tx.auditLog.create({
+          data: {
+            actorId: user.id,
+            actorRole: user.role,
+            action: "LOGIN_OTP_RESENT",
+            targetType: "OtpCode",
+            targetId: otpRow.id,
+            ipAddress: clientIp,
+            metadata: { roleTab: challenge.tab },
           },
         });
 

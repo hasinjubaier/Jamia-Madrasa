@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog, withDbRetry } from "@/lib/prisma";
 import {
   generateNumericOtp,
   getSandboxOtpHint,
@@ -81,17 +81,19 @@ export async function POST(request: NextRequest) {
           ? { email: identCheck.normalized }
           : { staffId: { equals: identCheck.normalized, mode: "insensitive" as const } };
 
-    const user = await prisma.user.findFirst({
-      where: whereClause,
-      select: {
-        id: true,
-        name: true,
-        phone: true,
-        role: true,
-        passwordHash: true,
-        isActive: true,
-      },
-    });
+    const user = await withDbRetry(() =>
+      prisma.user.findFirst({
+        where: whereClause,
+        select: {
+          id: true,
+          name: true,
+          phone: true,
+          role: true,
+          passwordHash: true,
+          isActive: true,
+        },
+      })
+    );
 
     const passwordMatches =
       Boolean(user) &&
@@ -125,45 +127,47 @@ export async function POST(request: NextRequest) {
     const codeHash = hashOtp(rawOtp);
     const expiresAt = new Date(Date.now() + OTP_TTL_SECONDS * 1000);
 
-    const otpRow = await prisma.$transaction(async (tx) => {
-      await tx.otpCode.updateMany({
-        where: { userId: user.id, used: false },
-        data: { used: true },
-      });
+    const otpRow = await withDbRetry(() =>
+      prisma.$transaction(async (tx) => {
+        await tx.otpCode.updateMany({
+          where: { userId: user.id, used: false },
+          data: { used: true },
+        });
 
-      const createdOtp = await tx.otpCode.create({
-        data: {
-          userId: user.id,
-          codeHash,
-          expiresAt,
-          used: false,
-        },
-        select: { id: true },
-      });
+        const createdOtp = await tx.otpCode.create({
+          data: {
+            userId: user.id,
+            codeHash,
+            expiresAt,
+            used: false,
+          },
+          select: { id: true },
+        });
 
-      await tx.smsLog.create({
-        data: {
-          phone: user.phone,
-          category: "LOGIN_OTP",
-          message: `জামিয়া মাদ্রাসা পোর্টাল লগইন ওটিপি কোড: ${rawOtp} (মেয়াদ ৫ মিনিট)। কোডটি কারো সাথে শেয়ার করবেন না।`,
-          status: "DELIVERED",
-        },
-      });
+        await tx.smsLog.create({
+          data: {
+            phone: user.phone,
+            category: "LOGIN_OTP",
+            message: `জামিয়া মাদ্রাসা পোর্টাল লগইন ওটিপি কোড: ${rawOtp} (মেয়াদ ৫ মিনিট)। কোডটি কারো সাথে শেয়ার করবেন না।`,
+            status: "DELIVERED",
+          },
+        });
 
-      await tx.auditLog.create({
-        data: {
-          actorId: user.id,
-          actorRole: user.role,
-          action: "LOGIN_OTP_SENT",
-          targetType: "OtpCode",
-          targetId: createdOtp.id,
-          ipAddress: clientIp,
-          metadata: { roleTab },
-        },
-      });
+        await tx.auditLog.create({
+          data: {
+            actorId: user.id,
+            actorRole: user.role,
+            action: "LOGIN_OTP_SENT",
+            targetType: "OtpCode",
+            targetId: createdOtp.id,
+            ipAddress: clientIp,
+            metadata: { roleTab },
+          },
+        });
 
-      return createdOtp;
-    });
+        return createdOtp;
+      })
+    );
 
     const challengeToken = await signChallengeToken({
       otpId: otpRow.id,
@@ -185,7 +189,7 @@ export async function POST(request: NextRequest) {
       { status: 200 }
     );
   } catch (error) {
-    console.error("Auth login error:", error);
+    console.error("Auth login error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       { error: "লগইন সেবা সাময়িকভাবে বিচ্ছিন্ন। পুনরায় চেষ্টা করুন।" },
       { status: 503 }

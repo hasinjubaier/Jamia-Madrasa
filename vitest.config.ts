@@ -7,8 +7,8 @@ loadEnvConfig(process.cwd());
 export default defineConfig({
   test: {
     environment: "node",
-    testTimeout: 30000,
-    hookTimeout: 30000,
+    testTimeout: 120_000,
+    hookTimeout: 90_000,
     fileParallelism: false,
   },
   resolve: {

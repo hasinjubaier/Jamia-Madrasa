@@ -1,6 +1,10 @@
 import { NextRequest } from "next/server";
-import { afterAll, describe, expect, it } from "vitest";
-import prisma from "@/lib/prisma";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import prisma, {
+  formatSafeDbErrorLog,
+  isTransientDbError,
+  withDbRetry,
+} from "@/lib/prisma";
 import { middleware } from "@/middleware";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import {
@@ -812,7 +816,7 @@ describe("Phase 8 Exhaustive Security, 2FA OTP & RBAC Isolation Matrix", () => {
       })
     );
     expect(lockedRes.status).toBe(401);
-  }, 120_000);
+  }, 180_000);
 
   // --------------------------------------------------------------------------
   // Suite 8F: Anti-Enumeration, Brute-Force 429 & Zero-Secret Leak Audit
@@ -945,5 +949,104 @@ describe("Phase 8 Exhaustive Security, 2FA OTP & RBAC Isolation Matrix", () => {
     expect(containsForbiddenSecret(dto, secretStrings)).toBe(false);
 
     resetAuthRateLimits();
-  }, 60_000);
+  }, 120_000);
+
+  it("Suite 8G: retries transient Neon socket/cold-start errors (P1017/P1001/P2024) via withDbRetry and fails fast on non-transient errors", async () => {
+    expect(isTransientDbError({ code: "P1017" })).toBe(true);
+    expect(isTransientDbError({ code: "P1001" })).toBe(true);
+    expect(isTransientDbError({ code: "P2024" })).toBe(true);
+    expect(isTransientDbError({ code: "ECONNRESET" })).toBe(true);
+    expect(
+      isTransientDbError(new Error("Server has closed the connection."))
+    ).toBe(true);
+    expect(
+      isTransientDbError(
+        new Error(
+          "An existing connection was forcibly closed by the remote host."
+        )
+      )
+    ).toBe(true);
+    expect(
+      isTransientDbError(
+        new Error("Timed out fetching a new connection from the connection pool")
+      )
+    ).toBe(true);
+    expect(isTransientDbError({ code: "P2002" })).toBe(false);
+    expect(isTransientDbError(new Error("Invalid input"))).toBe(false);
+
+    const safeLog = formatSafeDbErrorLog(
+      Object.assign(
+        new Error(
+          "Can't reach database at postgresql://user:supersecret@ep-host.neon.tech/neondb"
+        ),
+        { code: "P1001" }
+      )
+    );
+    expect(safeLog.code).toBe("P1001");
+    expect(safeLog.message).not.toContain("supersecret");
+    expect(safeLog.message).toContain("[REDACTED_DB_URL]");
+
+    const connectSpy = vi.spyOn(prisma, "$connect").mockResolvedValue(undefined);
+    try {
+      // 1. Succeeds after 1 retry on P1017 (closed Neon socket)
+      let p1017Attempts = 0;
+      const p1017Started = Date.now();
+      const res1017 = await withDbRetry(async () => {
+        p1017Attempts += 1;
+        if (p1017Attempts === 1) {
+          throw Object.assign(new Error("Server has closed the connection"), {
+            code: "P1017",
+          });
+        }
+        return "reconnected-ok";
+      });
+      expect(res1017).toBe("reconnected-ok");
+      expect(p1017Attempts).toBe(2);
+      expect(connectSpy).toHaveBeenCalledTimes(1);
+      expect(Date.now() - p1017Started).toBeGreaterThanOrEqual(350);
+
+      // 2. Succeeds after 1 retry on P1001 (Neon compute wake-up)
+      connectSpy.mockClear();
+      let p1001Attempts = 0;
+      const res1001 = await withDbRetry(async () => {
+        p1001Attempts += 1;
+        if (p1001Attempts === 1) {
+          throw Object.assign(new Error("Can't reach database server"), {
+            code: "P1001",
+          });
+        }
+        return { recovered: true };
+      });
+      expect(res1001).toEqual({ recovered: true });
+      expect(p1001Attempts).toBe(2);
+      expect(connectSpy).toHaveBeenCalledTimes(1);
+
+      // 3. Non-transient Prisma constraint (P2002) fails immediately WITHOUT retry or $connect
+      connectSpy.mockClear();
+      let constraintAttempts = 0;
+      await expect(
+        withDbRetry(async () => {
+          constraintAttempts += 1;
+          throw Object.assign(new Error("Unique constraint failed"), {
+            code: "P2002",
+          });
+        })
+      ).rejects.toMatchObject({ code: "P2002" });
+      expect(constraintAttempts).toBe(1);
+      expect(connectSpy).not.toHaveBeenCalled();
+
+      // 4. Generic validation error fails immediately WITHOUT retry
+      let validationAttempts = 0;
+      await expect(
+        withDbRetry(async () => {
+          validationAttempts += 1;
+          throw new Error("Validation error");
+        })
+      ).rejects.toThrow("Validation error");
+      expect(validationAttempts).toBe(1);
+      expect(connectSpy).not.toHaveBeenCalled();
+    } finally {
+      connectSpy.mockRestore();
+    }
+  });
 });

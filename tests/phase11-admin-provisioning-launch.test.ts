@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { afterAll, describe, expect, it } from "vitest";
-import prisma from "@/lib/prisma";
+import prisma, { withDbRetry } from "@/lib/prisma";
 import { middleware } from "@/middleware";
 import { hashPassword } from "@/lib/auth/password";
 import { resetAuthRateLimits } from "@/lib/auth/rate-limit";
@@ -94,78 +94,92 @@ describe("Phase 11 Admin Provisioning, Admission Enrollment, Guardian Activation
     const passHash = await hashPassword("LaunchPass2026!");
 
     const [muhtamim, nazim, accountant, ustad, muftiSani, guardian] =
-      await Promise.all([
-        prisma.user.create({
-          data: {
-            staffId: `TEST-P11-MUH-${uniqueTag}`,
-            name: "TEST Muhtamim Phase11",
-            phone: phoneAdmin,
-            email: `test.p11.muh.${uniqueTag}@example.edu.bd`,
-            passwordHash: passHash,
-            role: "MUHTAMIM",
-            is2faEnabled: true,
-            isActive: true,
-          },
-        }),
-        prisma.user.create({
-          data: {
-            staffId: `TEST-P11-NAZ-${uniqueTag}`,
-            name: "TEST Nazim Phase11",
-            phone: phoneNazim,
-            email: `test.p11.naz.${uniqueTag}@example.edu.bd`,
-            passwordHash: passHash,
-            role: "NAZIM_E_TALIMAT",
-            is2faEnabled: true,
-            isActive: true,
-          },
-        }),
-        prisma.user.create({
-          data: {
-            staffId: `TEST-P11-ACC-${uniqueTag}`,
-            name: "TEST Accountant Phase11",
-            phone: phoneAcct,
-            email: `test.p11.acc.${uniqueTag}@example.edu.bd`,
-            passwordHash: passHash,
-            role: "ACCOUNTANT",
-            is2faEnabled: true,
-            isActive: true,
-          },
-        }),
-        prisma.user.create({
-          data: {
-            staffId: `TEST-P11-UST-${uniqueTag}`,
-            name: "TEST Ustad Phase11",
-            phone: phoneUstad,
-            email: `test.p11.ust.${uniqueTag}@example.edu.bd`,
-            passwordHash: passHash,
-            role: "HIFZ_USTAD",
-            is2faEnabled: true,
-            isActive: true,
-          },
-        }),
-        prisma.user.create({
-          data: {
-            staffId: `TEST-P11-MFT-${uniqueTag}`,
-            name: "TEST Mufti Sani Phase11",
-            phone: phoneMufti,
-            email: `test.p11.mft.${uniqueTag}@example.edu.bd`,
-            passwordHash: passHash,
-            role: "MUFTI_SANI",
-            is2faEnabled: true,
-            isActive: true,
-          },
-        }),
-        prisma.user.create({
-          data: {
-            name: "TEST Guardian Phase11",
-            phone: phoneGuard,
-            passwordHash: passHash,
-            role: "GUARDIAN",
-            is2faEnabled: true,
-            isActive: true,
-          },
-        }),
-      ]);
+      await withDbRetry(() =>
+        Promise.all([
+          prisma.user.upsert({
+            where: { phone: phoneAdmin },
+            update: { isActive: true },
+            create: {
+              staffId: `TEST-P11-MUH-${uniqueTag}`,
+              name: "TEST Muhtamim Phase11",
+              phone: phoneAdmin,
+              email: `test.p11.muh.${uniqueTag}@example.edu.bd`,
+              passwordHash: passHash,
+              role: "MUHTAMIM",
+              is2faEnabled: true,
+              isActive: true,
+            },
+          }),
+          prisma.user.upsert({
+            where: { phone: phoneNazim },
+            update: { isActive: true },
+            create: {
+              staffId: `TEST-P11-NAZ-${uniqueTag}`,
+              name: "TEST Nazim Phase11",
+              phone: phoneNazim,
+              email: `test.p11.naz.${uniqueTag}@example.edu.bd`,
+              passwordHash: passHash,
+              role: "NAZIM_E_TALIMAT",
+              is2faEnabled: true,
+              isActive: true,
+            },
+          }),
+          prisma.user.upsert({
+            where: { phone: phoneAcct },
+            update: { isActive: true },
+            create: {
+              staffId: `TEST-P11-ACC-${uniqueTag}`,
+              name: "TEST Accountant Phase11",
+              phone: phoneAcct,
+              email: `test.p11.acc.${uniqueTag}@example.edu.bd`,
+              passwordHash: passHash,
+              role: "ACCOUNTANT",
+              is2faEnabled: true,
+              isActive: true,
+            },
+          }),
+          prisma.user.upsert({
+            where: { phone: phoneUstad },
+            update: { isActive: true },
+            create: {
+              staffId: `TEST-P11-UST-${uniqueTag}`,
+              name: "TEST Ustad Phase11",
+              phone: phoneUstad,
+              email: `test.p11.ust.${uniqueTag}@example.edu.bd`,
+              passwordHash: passHash,
+              role: "HIFZ_USTAD",
+              is2faEnabled: true,
+              isActive: true,
+            },
+          }),
+          prisma.user.upsert({
+            where: { phone: phoneMufti },
+            update: { isActive: true },
+            create: {
+              staffId: `TEST-P11-MFT-${uniqueTag}`,
+              name: "TEST Mufti Sani Phase11",
+              phone: phoneMufti,
+              email: `test.p11.mft.${uniqueTag}@example.edu.bd`,
+              passwordHash: passHash,
+              role: "MUFTI_SANI",
+              is2faEnabled: true,
+              isActive: true,
+            },
+          }),
+          prisma.user.upsert({
+            where: { phone: phoneGuard },
+            update: { isActive: true },
+            create: {
+              name: "TEST Guardian Phase11",
+              phone: phoneGuard,
+              passwordHash: passHash,
+              role: "GUARDIAN",
+              is2faEnabled: true,
+              isActive: true,
+            },
+          }),
+        ])
+      );
 
     createdUserIds.push(
       muhtamim.id,

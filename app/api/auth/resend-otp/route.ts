@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog, withDbRetry } from "@/lib/prisma";
 import {
   canResendOtp,
   generateNumericOtp,
@@ -35,17 +35,19 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const [latestOtp, user] = await Promise.all([
-      prisma.otpCode.findFirst({
-        where: { userId: challenge.userId },
-        orderBy: { createdAt: "desc" },
-        select: { id: true, createdAt: true },
-      }),
-      prisma.user.findUnique({
-        where: { id: challenge.userId },
-        select: { id: true, phone: true, role: true, isActive: true },
-      }),
-    ]);
+    const [latestOtp, user] = await withDbRetry(() =>
+      Promise.all([
+        prisma.otpCode.findFirst({
+          where: { userId: challenge.userId },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, createdAt: true },
+        }),
+        prisma.user.findUnique({
+          where: { id: challenge.userId },
+          select: { id: true, phone: true, role: true, isActive: true },
+        }),
+      ])
+    );
 
     if (!user || !user.isActive) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -71,33 +73,35 @@ export async function POST(request: NextRequest) {
     const codeHash = hashOtp(rawOtp);
     const expiresAt = new Date(Date.now() + OTP_TTL_SECONDS * 1000);
 
-    const createdOtp = await prisma.$transaction(async (tx) => {
-      await tx.otpCode.updateMany({
-        where: { userId: user.id, used: false },
-        data: { used: true },
-      });
+    const createdOtp = await withDbRetry(() =>
+      prisma.$transaction(async (tx) => {
+        await tx.otpCode.updateMany({
+          where: { userId: user.id, used: false },
+          data: { used: true },
+        });
 
-      const otpRow = await tx.otpCode.create({
-        data: {
-          userId: user.id,
-          codeHash,
-          expiresAt,
-          used: false,
-        },
-        select: { id: true },
-      });
+        const otpRow = await tx.otpCode.create({
+          data: {
+            userId: user.id,
+            codeHash,
+            expiresAt,
+            used: false,
+          },
+          select: { id: true },
+        });
 
-      await tx.smsLog.create({
-        data: {
-          phone: user.phone,
-          category: "LOGIN_OTP",
-          message: `জামিয়া মাদ্রাসা নতুন ওটিপি কোড: ${rawOtp} (মেয়াদ ৫ মিনিট)।`,
-          status: "DELIVERED",
-        },
-      });
+        await tx.smsLog.create({
+          data: {
+            phone: user.phone,
+            category: "LOGIN_OTP",
+            message: `জামিয়া মাদ্রাসা নতুন ওটিপি কোড: ${rawOtp} (মেয়াদ ৫ মিনিট)।`,
+            status: "DELIVERED",
+          },
+        });
 
-      return otpRow;
-    });
+        return otpRow;
+      })
+    );
 
     const nextChallengeToken = await signChallengeToken({
       otpId: createdOtp.id,
@@ -119,7 +123,7 @@ export async function POST(request: NextRequest) {
       { status: 200 }
     );
   } catch (error) {
-    console.error("Resend OTP error:", error);
+    console.error("Resend OTP error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       { error: "নতুন ওটিপি পাঠাতে সাময়িক সমস্যা হচ্ছে।" },
       { status: 503 }

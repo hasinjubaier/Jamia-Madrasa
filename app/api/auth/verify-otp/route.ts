@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog, withDbRetry } from "@/lib/prisma";
 import { evaluateOtpState, OTP_MAX_ATTEMPTS } from "@/lib/auth/otp";
 import {
   checkAndRecordRequestRateLimit,
@@ -62,35 +62,37 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const [otpRow, user, failedAttempts] = await Promise.all([
-      prisma.otpCode.findUnique({
-        where: { id: challenge.otpId },
-        select: {
-          id: true,
-          userId: true,
-          codeHash: true,
-          expiresAt: true,
-          used: true,
-        },
-      }),
-      prisma.user.findUnique({
-        where: { id: challenge.userId },
-        select: {
-          id: true,
-          name: true,
-          phone: true,
-          role: true,
-          isActive: true,
-        },
-      }),
-      prisma.auditLog.count({
-        where: {
-          action: "OTP_FAILED_ATTEMPT",
-          targetType: "OtpCode",
-          targetId: challenge.otpId,
-        },
-      }),
-    ]);
+    const [otpRow, user, failedAttempts] = await withDbRetry(() =>
+      Promise.all([
+        prisma.otpCode.findUnique({
+          where: { id: challenge.otpId },
+          select: {
+            id: true,
+            userId: true,
+            codeHash: true,
+            expiresAt: true,
+            used: true,
+          },
+        }),
+        prisma.user.findUnique({
+          where: { id: challenge.userId },
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            role: true,
+            isActive: true,
+          },
+        }),
+        prisma.auditLog.count({
+          where: {
+            action: "OTP_FAILED_ATTEMPT",
+            targetType: "OtpCode",
+            targetId: challenge.otpId,
+          },
+        }),
+      ])
+    );
 
     if (!otpRow || otpRow.userId !== challenge.userId || !user || !user.isActive) {
       return NextResponse.json({ error: INVALID_OTP_ERROR }, { status: 401 });
@@ -106,23 +108,27 @@ export async function POST(request: NextRequest) {
 
     if (!evaluation.valid) {
       if (evaluation.reason === "MISMATCH" || evaluation.reason === "LOCKED_OUT") {
-        await prisma.auditLog.create({
-          data: {
-            actorId: user.id,
-            actorRole: user.role,
-            action: "OTP_FAILED_ATTEMPT",
-            targetType: "OtpCode",
-            targetId: otpRow.id,
-            ipAddress: clientIp,
-            metadata: { reason: evaluation.reason, attempt: failedAttempts + 1 },
-          },
-        });
+        await withDbRetry(() =>
+          prisma.auditLog.create({
+            data: {
+              actorId: user.id,
+              actorRole: user.role,
+              action: "OTP_FAILED_ATTEMPT",
+              targetType: "OtpCode",
+              targetId: otpRow.id,
+              ipAddress: clientIp,
+              metadata: { reason: evaluation.reason, attempt: failedAttempts + 1 },
+            },
+          })
+        );
 
         if (failedAttempts + 1 >= OTP_MAX_ATTEMPTS && !otpRow.used) {
-          await prisma.otpCode.update({
-            where: { id: otpRow.id },
-            data: { used: true },
-          });
+          await withDbRetry(() =>
+            prisma.otpCode.update({
+              where: { id: otpRow.id },
+              data: { used: true },
+            })
+          );
         }
       }
 
@@ -130,26 +136,30 @@ export async function POST(request: NextRequest) {
     }
 
     // Atomic single-use OTP consumption (prevents concurrent replay races)
-    const consumed = await prisma.otpCode.updateMany({
-      where: { id: otpRow.id, used: false },
-      data: { used: true },
-    });
+    const consumed = await withDbRetry(() =>
+      prisma.otpCode.updateMany({
+        where: { id: otpRow.id, used: false },
+        data: { used: true },
+      })
+    );
 
     if (consumed.count === 0) {
       return NextResponse.json({ error: INVALID_OTP_ERROR }, { status: 401 });
     }
 
-    await prisma.auditLog.create({
-      data: {
-        actorId: user.id,
-        actorRole: user.role,
-        action: "LOGIN_SUCCESS",
-        targetType: "User",
-        targetId: user.id,
-        ipAddress: clientIp,
-        metadata: { roleTab: challenge.tab },
-      },
-    });
+    await withDbRetry(() =>
+      prisma.auditLog.create({
+        data: {
+          actorId: user.id,
+          actorRole: user.role,
+          action: "LOGIN_SUCCESS",
+          targetType: "User",
+          targetId: user.id,
+          ipAddress: clientIp,
+          metadata: { roleTab: challenge.tab },
+        },
+      })
+    );
 
     const sessionUser = serializeSessionUser(user);
     const redirectTo = resolveSafeNextRedirect(requestedNext, user.role);
@@ -179,7 +189,7 @@ export async function POST(request: NextRequest) {
 
     return response;
   } catch (error) {
-    console.error("Verify OTP error:", error);
+    console.error("Verify OTP error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       { error: "ওটিপি যাচাই করতে সাময়িক সমস্যা হচ্ছে।" },
       { status: 503 }

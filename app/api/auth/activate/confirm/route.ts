@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog, withDbRetry } from "@/lib/prisma";
 import { evaluateOtpState, OTP_MAX_ATTEMPTS } from "@/lib/auth/otp";
 import { hashPassword } from "@/lib/auth/password";
 import { checkAndRecordRequestRateLimit } from "@/lib/auth/rate-limit";
@@ -56,29 +56,31 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const [otpRow, user, failedAttempts] = await Promise.all([
-      prisma.otpCode.findUnique({
-        where: { id: challenge.otpId },
-        select: {
-          id: true,
-          userId: true,
-          codeHash: true,
-          expiresAt: true,
-          used: true,
-        },
-      }),
-      prisma.user.findUnique({
-        where: { id: challenge.userId },
-        select: { id: true, phone: true, role: true },
-      }),
-      prisma.auditLog.count({
-        where: {
-          action: "ACTIVATION_OTP_FAILED",
-          targetType: "OtpCode",
-          targetId: challenge.otpId,
-        },
-      }),
-    ]);
+    const [otpRow, user, failedAttempts] = await withDbRetry(() =>
+      Promise.all([
+        prisma.otpCode.findUnique({
+          where: { id: challenge.otpId },
+          select: {
+            id: true,
+            userId: true,
+            codeHash: true,
+            expiresAt: true,
+            used: true,
+          },
+        }),
+        prisma.user.findUnique({
+          where: { id: challenge.userId },
+          select: { id: true, phone: true, role: true },
+        }),
+        prisma.auditLog.count({
+          where: {
+            action: "ACTIVATION_OTP_FAILED",
+            targetType: "OtpCode",
+            targetId: challenge.otpId,
+          },
+        }),
+      ])
+    );
 
     if (
       !otpRow ||
@@ -102,23 +104,27 @@ export async function POST(request: NextRequest) {
 
     if (!evaluation.valid) {
       if (evaluation.reason === "MISMATCH" || evaluation.reason === "LOCKED_OUT") {
-        await prisma.auditLog.create({
-          data: {
-            actorId: user.id,
-            actorRole: "GUARDIAN",
-            action: "ACTIVATION_OTP_FAILED",
-            targetType: "OtpCode",
-            targetId: otpRow.id,
-            ipAddress: clientIp,
-            metadata: { reason: evaluation.reason, attempt: failedAttempts + 1 },
-          },
-        });
+        await withDbRetry(() =>
+          prisma.auditLog.create({
+            data: {
+              actorId: user.id,
+              actorRole: "GUARDIAN",
+              action: "ACTIVATION_OTP_FAILED",
+              targetType: "OtpCode",
+              targetId: otpRow.id,
+              ipAddress: clientIp,
+              metadata: { reason: evaluation.reason, attempt: failedAttempts + 1 },
+            },
+          })
+        );
 
         if (failedAttempts + 1 >= OTP_MAX_ATTEMPTS && !otpRow.used) {
-          await prisma.otpCode.update({
-            where: { id: otpRow.id },
-            data: { used: true },
-          });
+          await withDbRetry(() =>
+            prisma.otpCode.update({
+              where: { id: otpRow.id },
+              data: { used: true },
+            })
+          );
         }
       }
 
@@ -130,46 +136,48 @@ export async function POST(request: NextRequest) {
 
     const nextHash = hashPassword(newPassword);
 
-    const activated = await prisma.$transaction(async (tx) => {
-      const consumed = await tx.otpCode.updateMany({
-        where: { id: otpRow.id, used: false },
-        data: { used: true },
-      });
+    const activated = await withDbRetry(() =>
+      prisma.$transaction(async (tx) => {
+        const consumed = await tx.otpCode.updateMany({
+          where: { id: otpRow.id, used: false },
+          data: { used: true },
+        });
 
-      if (consumed.count === 0) return false;
+        if (consumed.count === 0) return false;
 
-      await tx.user.update({
-        where: { id: user.id },
-        data: {
-          passwordHash: nextHash,
-          isActive: true,
-          is2faEnabled: true,
-        },
-      });
+        await tx.user.update({
+          where: { id: user.id },
+          data: {
+            passwordHash: nextHash,
+            isActive: true,
+            is2faEnabled: true,
+          },
+        });
 
-      await tx.smsLog.create({
-        data: {
-          phone: user.phone,
-          category: "GUARDIAN_ACTIVATED",
-          message: `আপনার অভিভাবক পোর্টাল অ্যাকাউন্ট সফলভাবে সক্রিয় হয়েছে (রোল: ${challenge.rollNumber})। এখন নতুন পাসওয়ার্ড দিয়ে লগইন করুন। - জামিয়া মাদ্রাসা`,
-          status: "DELIVERED",
-        },
-      });
+        await tx.smsLog.create({
+          data: {
+            phone: user.phone,
+            category: "GUARDIAN_ACTIVATED",
+            message: `আপনার অভিভাবক পোর্টাল অ্যাকাউন্ট সফলভাবে সক্রিয় হয়েছে (রোল: ${challenge.rollNumber})। এখন নতুন পাসওয়ার্ড দিয়ে লগইন করুন। - জামিয়া মাদ্রাসা`,
+            status: "DELIVERED",
+          },
+        });
 
-      await tx.auditLog.create({
-        data: {
-          actorId: user.id,
-          actorRole: "GUARDIAN",
-          action: "GUARDIAN_ACCOUNT_ACTIVATED",
-          targetType: "User",
-          targetId: user.id,
-          ipAddress: clientIp,
-          metadata: { rollNumber: challenge.rollNumber, studentId: challenge.studentId },
-        },
-      });
+        await tx.auditLog.create({
+          data: {
+            actorId: user.id,
+            actorRole: "GUARDIAN",
+            action: "GUARDIAN_ACCOUNT_ACTIVATED",
+            targetType: "User",
+            targetId: user.id,
+            ipAddress: clientIp,
+            metadata: { rollNumber: challenge.rollNumber, studentId: challenge.studentId },
+          },
+        });
 
-      return true;
-    });
+        return true;
+      })
+    );
 
     if (!activated) {
       return NextResponse.json(
@@ -186,7 +194,10 @@ export async function POST(request: NextRequest) {
       { status: 200 }
     );
   } catch (error) {
-    console.error("Guardian activation confirm error:", error);
+    console.error(
+      "Guardian activation confirm error:",
+      formatSafeDbErrorLog(error)
+    );
     return NextResponse.json(
       { error: "অ্যাকাউন্ট সক্রিয় করতে সাময়িক সমস্যা হচ্ছে।" },
       { status: 503 }

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog } from "@/lib/prisma";
 import { buildAdmitCardPdf } from "@/lib/admission-pdf";
 
 export async function GET(
@@ -7,9 +7,15 @@ export async function GET(
   context: { params: Promise<{ roll: string }> }
 ) {
   const { roll } = await context.params;
-  const normalizedRoll = decodeURIComponent(roll).trim().toUpperCase();
+  let decodedRoll = roll;
+  try {
+    decodedRoll = decodeURIComponent(roll);
+  } catch {
+    return NextResponse.json({ error: "Invalid roll number" }, { status: 400 });
+  }
+  const normalizedRoll = decodedRoll.trim().toUpperCase();
 
-  if (!normalizedRoll) {
+  if (!normalizedRoll || !/^[A-Z0-9-]{4,32}$/.test(normalizedRoll)) {
     return NextResponse.json({ error: "Invalid roll number" }, { status: 400 });
   }
 
@@ -64,7 +70,7 @@ export async function GET(
       },
     });
   } catch (error) {
-    console.error("Admit card PDF error:", error);
+    console.error("Admit card PDF error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       { error: "Unable to generate admit card PDF at this time" },
       { status: 503 }

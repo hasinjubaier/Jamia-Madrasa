@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { formatSafeDbErrorLog } from "@/lib/prisma";
 import { lookupStudentResultsPortal } from "@/lib/results/lookup";
 
 export async function GET(request: NextRequest) {
@@ -23,7 +24,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(result.data, { status: 200 });
   } catch (error) {
-    console.error("Results lookup error:", error);
+    console.error("Results lookup error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       {
         error:

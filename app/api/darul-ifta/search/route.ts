@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { formatSafeDbErrorLog } from "@/lib/prisma";
 import { searchPublishedFatwas } from "@/lib/darul-ifta/search";
 
 export async function GET(request: NextRequest) {
@@ -17,7 +18,7 @@ export async function GET(request: NextRequest) {
     });
     return NextResponse.json(result, { status: 200 });
   } catch (error) {
-    console.error("Darul Ifta pg_trgm search error:", error);
+    console.error("Darul Ifta pg_trgm search error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       {
         error:

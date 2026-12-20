@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog } from "@/lib/prisma";
 import { buildNoticePdf } from "@/lib/notice-library-pdf";
 import {
   NOTICE_CATEGORIES,
@@ -13,7 +13,13 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const cleanId = decodeURIComponent(id).trim();
+  let decodedId = id;
+  try {
+    decodedId = decodeURIComponent(id);
+  } catch {
+    return NextResponse.json({ error: "Notice not found" }, { status: 404 });
+  }
+  const cleanId = decodedId.trim();
 
   if (!SAFE_CUID_REGEX.test(cleanId)) {
     return NextResponse.json({ error: "Notice not found" }, { status: 404 });
@@ -66,7 +72,7 @@ export async function GET(
       },
     });
   } catch (error) {
-    console.error("Notice PDF generation error:", error);
+    console.error("Notice PDF generation error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       { error: "Unable to generate notice PDF" },
       { status: 500 }

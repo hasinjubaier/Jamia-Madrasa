@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog } from "@/lib/prisma";
 import {
   ACADEMIC_OPS_ROLES,
   isAcademicOpsRole,
@@ -19,7 +19,13 @@ export async function GET(
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  const cleanId = validateSafeEntityId(decodeURIComponent(id));
+  let decodedId = id;
+  try {
+    decodedId = decodeURIComponent(id);
+  } catch {
+    return NextResponse.json({ error: "Gatepass not found" }, { status: 404 });
+  }
+  const cleanId = validateSafeEntityId(decodedId);
   if (!cleanId) {
     return NextResponse.json({ error: "Gatepass not found" }, { status: 404 });
   }
@@ -122,7 +128,7 @@ export async function GET(
       },
     });
   } catch (error) {
-    console.error("Gatepass PDF generation error:", error);
+    console.error("Gatepass PDF generation error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       { error: "গেটপাস স্লিপ তৈরি করতে সমস্যা হয়েছে।" },
       { status: 500 }

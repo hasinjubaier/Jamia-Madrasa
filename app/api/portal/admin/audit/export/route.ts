@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog } from "@/lib/prisma";
 import { SECURITY_AUDIT_ROLES } from "@/lib/auth/rbac-rules";
 import { requireApiPortalRoles } from "@/lib/portal/auth-guard";
 import {
@@ -24,10 +24,16 @@ export async function GET(request: NextRequest) {
   }
 
   const rawAction = searchParams.get("action")?.trim() ?? "";
-  const actionFilter =
-    rawAction && rawAction !== "ALL" && /^[A-Z0-9_]{2,48}$/.test(rawAction)
-      ? rawAction
-      : undefined;
+  let actionFilter: string | undefined;
+  if (rawAction && rawAction !== "ALL") {
+    if (!/^[A-Z0-9_]{2,48}$/.test(rawAction)) {
+      return NextResponse.json(
+        { error: "Invalid audit action filter" },
+        { status: 400 }
+      );
+    }
+    actionFilter = rawAction;
+  }
 
   const clientIp =
     request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null;
@@ -92,7 +98,7 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (error) {
-    console.error("Audit log export error:", error);
+    console.error("Audit log export error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       { error: "অডিট লগ এক্সপোর্ট করতে সমস্যা হয়েছে।" },
       { status: 500 }

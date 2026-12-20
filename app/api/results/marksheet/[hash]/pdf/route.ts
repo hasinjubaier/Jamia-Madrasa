@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog } from "@/lib/prisma";
 import { buildMarksheetPdf } from "@/lib/marksheet-pdf";
 import { aggregateMarksheet, type SubjectScoreInput } from "@/lib/results/grading";
 import { validateVerificationHash } from "@/lib/validation/results";
@@ -21,7 +21,13 @@ export async function GET(
   context: { params: Promise<{ hash: string }> }
 ) {
   const { hash } = await context.params;
-  const cleanHash = validateVerificationHash(decodeURIComponent(hash));
+  let decodedHash = hash;
+  try {
+    decodedHash = decodeURIComponent(hash);
+  } catch {
+    return NextResponse.json({ error: "Marksheet not found" }, { status: 404 });
+  }
+  const cleanHash = validateVerificationHash(decodedHash);
 
   if (!cleanHash) {
     return NextResponse.json(
@@ -100,7 +106,7 @@ export async function GET(
       },
     });
   } catch (error) {
-    console.error("Marksheet PDF generation error:", error);
+    console.error("Marksheet PDF generation error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       { error: "Unable to generate marksheet PDF" },
       { status: 503 }

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog } from "@/lib/prisma";
 import { serializeForTracker } from "@/lib/darul-ifta/serializer";
 import { validateTrackingCode } from "@/lib/validation/darul-ifta";
 
@@ -51,7 +51,7 @@ export async function GET(request: NextRequest) {
     });
     return NextResponse.json(dto, { status: 200 });
   } catch (error) {
-    console.error("Darul Ifta tracker lookup error:", error);
+    console.error("Darul Ifta tracker lookup error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       { error: "স্ট্যাটাস যাচাই করতে সাময়িক সমস্যা হচ্ছে।" },
       { status: 503 }

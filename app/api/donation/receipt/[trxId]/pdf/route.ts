@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog } from "@/lib/prisma";
 import { buildDonationReceiptPdf } from "@/lib/donation-pdf";
 
 export async function GET(
@@ -7,9 +7,15 @@ export async function GET(
   context: { params: Promise<{ trxId: string }> }
 ) {
   const { trxId } = await context.params;
-  const cleaned = decodeURIComponent(trxId).trim();
+  let decodedTrx = trxId;
+  try {
+    decodedTrx = decodeURIComponent(trxId);
+  } catch {
+    return NextResponse.json({ error: "Invalid transaction ID" }, { status: 400 });
+  }
+  const cleaned = decodedTrx.trim();
 
-  if (!cleaned) {
+  if (!cleaned || !/^[A-Za-z0-9_-]{4,64}$/.test(cleaned)) {
     return NextResponse.json({ error: "Invalid transaction ID" }, { status: 400 });
   }
 
@@ -75,7 +81,7 @@ export async function GET(
       },
     });
   } catch (error) {
-    console.error("Donation receipt PDF error:", error);
+    console.error("Donation receipt PDF error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       { error: "Unable to generate donation receipt PDF" },
       { status: 503 }

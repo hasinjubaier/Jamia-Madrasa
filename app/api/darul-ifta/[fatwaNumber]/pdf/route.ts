@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog } from "@/lib/prisma";
 import { buildFatwaPdf } from "@/lib/fatwa-pdf";
 import { serializeForDetail } from "@/lib/darul-ifta/serializer";
 import { validateFatwaNumber } from "@/lib/validation/darul-ifta";
@@ -9,7 +9,13 @@ export async function GET(
   context: { params: Promise<{ fatwaNumber: string }> }
 ) {
   const { fatwaNumber } = await context.params;
-  const check = validateFatwaNumber(decodeURIComponent(fatwaNumber));
+  let decodedFatwa = fatwaNumber;
+  try {
+    decodedFatwa = decodeURIComponent(fatwaNumber);
+  } catch {
+    return NextResponse.json({ error: "Fatwa not found" }, { status: 404 });
+  }
+  const check = validateFatwaNumber(decodedFatwa);
 
   if (!check.valid) {
     return NextResponse.json({ error: "Fatwa not found" }, { status: 404 });
@@ -69,7 +75,7 @@ export async function GET(
       },
     });
   } catch (error) {
-    console.error("Darul Ifta PDF generation error:", error);
+    console.error("Darul Ifta PDF generation error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       { error: "Unable to generate verified Fatwa PDF" },
       { status: 500 }

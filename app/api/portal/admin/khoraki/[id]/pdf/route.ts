@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { formatSafeDbErrorLog } from "@/lib/prisma";
 import { FINANCE_ADMIN_ROLES } from "@/lib/auth/rbac-rules";
 import { buildKhorakiReceiptPdf } from "@/lib/khoraki-pdf";
 import { requireApiPortalRoles } from "@/lib/portal/auth-guard";
@@ -16,7 +16,13 @@ export async function GET(
   if (!auth.ok) return auth.response;
 
   const { id } = await context.params;
-  const cleanId = validateSafeEntityId(decodeURIComponent(id));
+  let decodedId = id;
+  try {
+    decodedId = decodeURIComponent(id);
+  } catch {
+    return NextResponse.json({ error: "Khoraki receipt not found" }, { status: 404 });
+  }
+  const cleanId = validateSafeEntityId(decodedId);
   if (!cleanId) {
     return NextResponse.json({ error: "Khoraki receipt not found" }, { status: 404 });
   }
@@ -98,7 +104,7 @@ export async function GET(
       },
     });
   } catch (error) {
-    console.error("Khoraki PDF export error:", error);
+    console.error("Khoraki PDF export error:", formatSafeDbErrorLog(error));
     return NextResponse.json(
       { error: "খোরাকি রসিদ PDF তৈরি করতে সমস্যা হয়েছে।" },
       { status: 500 }
